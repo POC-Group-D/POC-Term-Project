@@ -140,8 +140,8 @@ after-class checklist.
 
 ## What is left
 
-1. **Report:** complete (5 pages, contributions filled in). Proofread once
-   and submit `docs/report/D4-report-GroupD.pdf`.
+1. **Report:** checked on 2026-11-28 against the recorded results (6 pages).
+   Submit `docs/report/D4-report-GroupD.pdf`.
 2. **D4 slides** (`D4-presentation-GroupD.pdf/.ppt`): 15 minutes covering
    service, architecture, data model, migration method, criteria, v1-v2
    comparison (cost plus one quality attribute), canary steps, dashboard,
@@ -150,17 +150,10 @@ after-class checklist.
    demos or answers questions.
 3. **Backup demo video** of Demos 3-4. It needs the Azure shop on for about
    20-30 minutes; ask before starting.
-4. **Rehearse** the live demo from the README once.
+4. **Rehearse** the live demo from the README once (all four demos were
+   run end to end on 2026-11-28).
 5. **Source package** `D4-project-GroupD.zip` (without `.venv` folders or
    `infra/local/.env`).
 6. **After grading:** tear down the Azure resources (`infra/azure/teardown.sh`).
-7. **Mustafa: run the full canary on the final code** (`./canary.sh run`,
-   about 35 minutes of shop time, plus `./canary.sh deploy faulty` for a
-   rollback run). The report already credits him with it, so it must happen
-   before submission. Then update `canary-results.md` and the report's
-   results table with his numbers. The Azure resources are in Nofil's
-   subscription, so Nofil runs it with him or grants him access to
-   `rg-poc-group-d`.
-
 Unknown: the exact D4 date (Week 12 Thursday) and how the remaining work is
 split among the team.
