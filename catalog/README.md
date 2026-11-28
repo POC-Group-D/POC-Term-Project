@@ -19,7 +19,7 @@ extends the catalog to 200 products without changing any upstream code.
 | `productcatalogservice/products.json` | Generated catalog (upstream 9 + 191 new) |
 | `productcatalogservice/Dockerfile` | Upstream `productcatalogservice` image with this `products.json` |
 | `frontend/static/img/products/generated/` | Generated pictures |
-| `frontend/Dockerfile` | Upstream `frontend` image plus these pictures |
+| `frontend/Dockerfile` | Google's frontend built from source (with our recommendation API change) plus these pictures |
 
 `infra/local/docker-compose.yml` builds both images automatically.
 
@@ -38,5 +38,5 @@ The generator refuses duplicate names or ids and checks the total count.
 
 - The Locust load generator still browses the 9 upstream product ids, which
   all remain in the catalog.
-- On Azure these two services will need the same thin images, pushed to a
-  registry (Phase 5 CI/CD), instead of the plain upstream images.
+- On Azure the same images are used: CI publishes them to GHCR as
+  `productcatalogservice-200` and `frontend`.
