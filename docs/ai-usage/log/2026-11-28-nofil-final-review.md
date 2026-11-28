@@ -102,3 +102,43 @@ Smaller changes: `canary.sh deploy` hides the Azure CLI's misleading
 secrets); the README gives the measured times, the expected rollback output,
 where the budget is in the portal, and why the shop-page p95 can be high
 when idle services wake up (cold start; not one of the four rules).
+
+## Report check
+
+Prompt 3: "Now do the report. The report should be at the same level as what
+we have done: all results and findings must be within the scope of what we
+actually did, nothing fake, and it should not oversell and open room for
+questions we cannot answer."
+
+Every number in `docs/report/D4-report-GroupD.tex` was checked against
+`docs/canary-results.md`, `docs/cost-report.md`, the work logs, the code and
+the Cosmos DB records (v2 decisions per day). The tables and the cost
+arithmetic are correct. Changes, so the text claims only what was done:
+
+- The agent: every measured run used one model call (`MAX_AGENT_STEPS=1`,
+  the model must call `recommend`). The report no longer says the deployed
+  model browses or searches the catalog; it says the multi-step loop with
+  three catalog tools exists and was used by the local model during
+  development, and why it is off.
+- The promotion table is from the full run of Nov. 16, before the API
+  change; the report now says so, and that the final code was re-checked with
+  single steps, not a second full run. Added the Nov. 28 rollback on the
+  final code (3 v2 requests, all fallbacks, rolled back).
+- Comparison: latency figures are the measured p95s; v1's latency was not
+  measured per revision; recommendation quality was judged by inspection,
+  not measured. The examples are products actually observed on Nov. 28.
+- Smaller: "five pull requests" instead of "each phase ended in a PR and a
+  demo"; the D3 demo, not "the first demo"; the service is called by the
+  frontend over its internal API (not "any client"); schedule dates from the
+  work logs, plus the Nov. 28 rehearsal.
+
+Member contributions: Nofil confirmed that Mustafa ran the canary on Azure
+too ("We both ran it"), so his entry stays as written, and `docs/status.md`
+no longer lists it as to do. Rahil's entry is left blank, as Nofil decided.
+
+Prompt 4: "He already ran it, but he doesn't have time to update the report.
+We both ran it." Added the Nov. 28 rollback on the final code to
+`docs/canary-results.md` (Run 3), so every result in the report has a source
+there.
+
+Recompiled: 6 pages (limit 5-8), no LaTeX errors.
