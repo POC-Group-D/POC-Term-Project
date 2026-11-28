@@ -38,8 +38,9 @@ We deployed Google's Online Boutique, an e-commerce application of eleven
 gRPC microservices, on Azure Container Apps and replaced one component, the
 recommendation service, with an AI agent. The original service (v1) returns
 random products. The agent (v2) gives a language model the shopper's
-products, the store's categories and a shortlist of candidates, lets it call
-catalog tools, and validates its choice before answering. It falls back to
+products, the store's categories and a shortlist of candidates from the
+catalog. The model chooses the products by calling a \texttt{recommend}
+tool, and the agent validates its choice before answering. It falls back to
 v1's behaviour on any failure. We redesigned the recommendation API so the
 caller sets the number of results and every product carries a reason. The
 change is backward compatible and implemented by both versions. Traffic is
@@ -105,7 +106,7 @@ real users. Results at production load may differ.
 \end{itemize}
 
 \subsection{Methodology}
-We worked in phases, each ending in a pull request and a demo:
+We worked in phases, merged through five pull requests:
 \begin{enumerate}
 \item local Docker setup and a contract smoke test;
 \item Azure foundation: budget and alerts before the first deployment,
@@ -116,7 +117,9 @@ Bicep templates and v1 on Container Apps;
 first demo;
 \item an end-to-end review: every test and script run again, faults
 injected locally, four findings fixed, and v2 redeployed and re-measured on
-Azure before the code was merged into \texttt{main}.
+Azure before the code was merged into \texttt{main};
+\item a final rehearsal of the four class demos (v1 and v2, locally and on
+Azure), which fixed three bugs in the demo scripts.
 \end{enumerate}
 Infrastructure is code (Bicep and shell scripts), and images are built by
 GitHub Actions. AI coding assistants were used throughout. The prompts,
@@ -135,10 +138,11 @@ Table~\ref{tab:schedule} lists the milestones.
 When & Milestone \\
 \midrule
 Week 2--3 & D1 group, D2 scope: Option B, recommendation service as agent, Azure \\
-Week 6 (Oct.\ 23--26) & Local stack; v2 agent (local Qwen3-4B); v1 and Cosmos DB on Azure; D3 demo \\
+Oct.\ 23--26 & Local stack; v2 agent (local Qwen3-4B); v1 and Cosmos DB on Azure; then the D3 progress demo \\
 Nov.\ 16 & v2 on Azure (Groq); canary scripts, criteria, measurements; dashboard; cost report \\
 Nov.\ 16 & Recommendation API version 2 (lecturer's feedback) \\
 Nov.\ 23 & Code review and fixes; v2 redeployed and re-measured; merged into \texttt{main} \\
+Nov.\ 28 & Rehearsal of the four demos; rollback repeated on the final code \\
 Week 12 & D4 presentation, live demo, report \\
 \bottomrule
 \end{tabularx}
@@ -152,8 +156,9 @@ cart and check out. The recommendation service fills the ``You May Also
 Like'' box on product, cart and order pages. Given the shopper's products,
 it returns other products to show. v1 picks at random. v2 asks a language
 model to choose complementary products, and explains each choice to the
-shopper (for example, Gooseneck Kettle: ``Perfect for brewing with your
-mug''). Any client can call the service through its gRPC API (Section~\ref{sec:api}).
+shopper (for a mug, for example, Pour-Over Coffee Dripper: ``Easy pour-over
+brewing''). The frontend calls the service through its internal gRPC API
+(Section~\ref{sec:api}).
 
 \subsection{Architectural Design}
 Fig.~\ref{fig:arch} shows the deployment. Each microservice is an Azure
@@ -248,12 +253,17 @@ Field & Meaning \\
 
 \textbf{AI agent (v2).} The agent is written in Python with gRPC. It sends
 the model the shopper's products, the store's categories and a shortlist
-of 12 related candidates, and exposes four tools: \texttt{browse\_category},
-\texttt{search\_catalog}, \texttt{get\_products} and \texttt{recommend}
-(the final answer, with a reason per product). This is the tool-use pattern
-of ReAct~\cite{react} and Toolformer~\cite{toolformer}. The model decides
-which products to return, so v2 is an agent rather than a model that
-rephrases v1's output. Guardrails drop IDs that are unknown, duplicated or
+of 12 related candidates. The model answers by calling the
+\texttt{recommend} tool with the products it chose and a reason for each, the
+function-calling approach of tool-using models~\cite{react,toolformer}. The
+model decides which products to return, so v2 is an agent rather than a model
+that rephrases v1's output. The agent also implements a multi-step loop with
+three catalog tools (\texttt{browse\_category}, \texttt{search\_catalog},
+\texttt{get\_products}). During development the local model used them (one
+to two model calls per request), but on a CPU each extra call added tens of
+seconds. Every measured run in this report therefore used one step: the agent
+puts the catalog context in the prompt, and the model must answer with
+\texttt{recommend}. Guardrails drop IDs that are unknown, duplicated or
 already owned, and cap the list. If fewer products remain than requested,
 the list is topped up at random. If the model fails, times out or returns
 nothing usable, the agent answers with v1's random choice. The client
@@ -274,8 +284,8 @@ model decisions with a p95 of 924\,ms. The provider is configuration only:
 a base URL, a model name and a key held as a Container Apps secret, never in
 the repository.
 
-\textbf{Recommendation API version 2.}\label{sec:api} After our first demo,
-the lecturer asked us to design the interface ourselves rather than reuse
+\textbf{Recommendation API version 2.}\label{sec:api} After our D3 progress
+demo, the lecturer asked us to design the interface ourselves rather than reuse
 Google's unchanged. Version 2 adds two things to the Protocol Buffers
 contract:
 
@@ -430,14 +440,16 @@ v2 share & Req.\ v1/v2 & Errors & p95 & Correct & Tokens \\
 \end{tabular}
 \end{table}
 
-\textbf{Promotion.} Table~\ref{tab:promotion} shows the first run. v2 met
-every criterion at every step and was promoted. Only 45 of 212 v2 requests
+\textbf{Promotion.} Table~\ref{tab:promotion} shows the full run of
+Nov.\ 16, made before the API change. v2 met every criterion at every step
+and was promoted. Only 45 of 212 v2 requests
 needed a model call; the rest reused a cached decision, because the load
 generator visits only nine products. After the API change, a two-minute step
 at 50\% again passed every criterion (p95 658\,ms, 100\% correct including
 the reason rule, 864 tokens per model call). After the code review, the
 redeployed v2 passed a two-minute step at 50\% once more: 19 v2 requests,
 0\% errors, p95 524\,ms, 100\% correct and 838 tokens per model call.
+These two later checks were single steps, not a repeat of the full run.
 
 \textbf{Rollback.} We deployed a v2 with an invalid model key and ran the
 canary again. At 10\%, all 11 v2 responses were fallbacks: correctness 0\%,
@@ -445,14 +457,19 @@ so the canary rolled back to v1 automatically. Availability \emph{passed}
 (0\% errors), and latency was the lowest observed (p95 249\,ms), because a
 fallback answers immediately. Error rate alone would have promoted this
 faulty agent. Only the correctness criterion caught it, as the project
-description warns.
+description warns. On Nov.\ 28 we repeated this on the final code with
+two-minute steps: at 10\%, all 3 v2 responses were fallbacks, correctness was
+0\% while the other three criteria passed, and the canary rolled back.
 
-\textbf{Comparison.} v1 answers without a model, while v2 adds a model call
-of about 0.3--1.4\,s. v2's p95 stayed within the 2\,s threshold, and the
-shop's page p95 was 0.9--1.3\,s at every step. In quality, v1's
-recommendations are random (a mug next to loafers), while v2's are
-complementary (mug $\rightarrow$ French press, gooseneck kettle, espresso
-cups), with a reason for each.
+\textbf{Comparison.} v1 answers without a model call, while v2 waits for
+one: v2's p95 was 645--1362\,ms per step, within the 2\,s threshold, and the
+shop's page p95 was 0.9--1.3\,s at every step. We did not measure v1's
+latency per revision (see the criteria above). In quality, v1's
+recommendations are random (for a mug: a canvas tote bag, pasta bowls, a
+cashmere scarf), while v2's are complementary (for a mug: a travel coffee
+mug, whole bean coffee, a pour-over dripper, a burr grinder), with a reason
+for each. We judged quality by inspecting pages; we did not measure it with
+users or a relevance metric.
 
 \textbf{Monitoring.} An Azure Monitor workbook, deployed from Bicep, shows
 requests per revision (the traffic split over time), status codes, v2's
@@ -537,8 +554,9 @@ v1 implement the new version kept the canary a like-for-like comparison.
 
 \textbf{What works and what does not.} Everything the project requires
 works end to end on Azure: both versions behind one facade, the agent with
-tools and fallback, the redesigned API, the automatic canary with promotion
-and rollback, the dashboard and the cost figures. Three things work less
+its fallback, the redesigned API, the automatic canary (a full promotion run,
+and rollbacks before and after the API change), the dashboard and the cost
+figures. Three things work less
 well. The local CPU model is too slow for real shoppers (20--60\,s), so it
 is useful only for development. Groq's free plan allows about ten fresh
 model decisions per minute, which limits how much load a canary step can
@@ -554,7 +572,9 @@ requests. A larger sample would give more confidence at the first step. The
 load generator browses only nine products, which raises the cache hit rate
 above what real traffic would see; our cost model shows how the model's
 share of the cost grows without the cache. Finally, each version runs a
-single replica, so we did not test how v2 scales.
+single replica, so we did not test how v2 scales. The full four-step
+promotion was run once, before the API change; the final code was
+re-checked with single steps.
 
 \textbf{Strengths and limitations.} Container Apps gave us revisions,
 weighted traffic, secrets and scale-to-zero without managing a cluster, and

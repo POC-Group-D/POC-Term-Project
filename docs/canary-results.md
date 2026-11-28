@@ -31,6 +31,19 @@ v2 revision `recommendationservice--v2-faulty-1116-1956`, deployed with
 **Decision: rolled back to v1 at the first step.** Every v2 request fell back
 to random picks, so correctness dropped to 0%.
 
+## Run 3: rollback on the final code (2026-11-28)
+
+v2 revision `recommendationservice--v2-faulty-1128-1235` (invalid Groq key),
+final code (recommendation API version 2), with 2-minute steps
+(`MEASURE_MINUTES=2 ./canary.sh run`), as in the class demo.
+
+| v2 share | Requests v1 / v2 | v2 errors | v2 p95 | v2 correct | Model calls / cached / fallback | Result |
+|---|---|---|---|---|---|---|
+| 10% | 20 / 3 | 0% | 135 ms | **0%** | 0 / 0 / 3 | **Fail** |
+
+**Decision: rolled back to v1 at the first step**, as in Run 2. The good v2
+was then redeployed as `recommendationservice--v2-1128-1244` at 0%.
+
 ## Observations
 
 - **Error rate alone would have missed the fault.** The faulty v2 answered
