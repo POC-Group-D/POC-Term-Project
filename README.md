@@ -8,18 +8,17 @@ its recommendation service (the "You May Also Like" box under each product)
 with an AI version. A canary moves shoppers to the AI version step by step,
 and rolls back automatically if it misbehaves.
 
-## The five demos
+## The four demos
 
 | Demo | Where | What you show | Time |
 |---|---|---|---|
-| **1** | Your laptop (Docker) | **v1:** "You May Also Like" shows 5 random products | 2 min |
+| **1** | Your laptop (Docker) | **v1:** "You May Also Like" shows random products | 2 min |
 | **2** | Your laptop (Docker) | **v2:** an AI model picks related products | 3 min |
 | **3** | Azure (cloud) | **v1** on Azure: the same shop in the cloud | 3 min |
-| **4** | Azure (cloud) | **v2** on Azure (AI on Groq), and moving traffic between v1 and v2 by hand | 4 min |
-| **5** | Azure (cloud) | **Automatic canary:** the promotion results, a live automatic rollback, and the monitoring dashboard | 8 min |
+| **4** | Azure (cloud) | **v2** on Azure (AI on Groq): **A.** a canary traffic step and a rollback by hand, **B.** the automatic canary rolling back a faulty v2, and the dashboard | 12 min |
 
 Commands are typed in **Git Bash** (Windows). Demos 1-2 run from
-`POC-Term-Project/infra/local`, Demos 3-5 from `POC-Term-Project/infra/azure`.
+`POC-Term-Project/infra/local`, Demos 3-4 from `POC-Term-Project/infra/azure`.
 To open Git Bash in a folder: in File Explorer, right-click the folder and
 choose **Open Git Bash here**.
 
@@ -36,11 +35,13 @@ Do these in order. Steps 1-3 can be done the day before.
    ./shop.sh v2
    ```
 
-   Wait for `Ready: ...`, open 2-3 products in the browser (so they are cached and instant in class), then:
+   Wait for `Ready: ...`, then:
 
    ```bash
    ./shop.sh stop
    ```
+
+   The model stays on disk, so the next start takes seconds.
 
 3. **Sign in to Azure** with your Concordia account:
 
@@ -123,23 +124,26 @@ Still in `infra/local`:
    ./shop.sh watch
    ```
 
-3. In the browser, open **Mug** again (wait about 30 seconds after step 1 first).
+3. In the browser, open **Mug** again. The page waits while the AI decides:
+   about 50 seconds the first time (the model loads into memory), then 20-30
+   seconds per new product. Talk while it loads.
 
-   **You should see:** related products (coffee and kitchen items), each with
+   **You should see:** related products (kitchen and coffee items), each with
    the AI's own reason under it. The AI log prints a line such as:
 
    ```
-   AGENT     42.4 s | model: qwen3:4b-instruct | tools: ['recommend'] | tokens: 784 | These kitchen items complement the mug...
+   AGENT     42.4 s | model: qwen3:4b-instruct | tools: ['recommend'] | tokens: 1063 | The shopper owns a mug and is likely interested in kitchen cookware...
    ```
 
    **Say:** "Same shop, same API, but now an AI model (Qwen3-4B from Hugging
    Face) chooses the products, and gives its reason. It runs on my laptop's
-   processor, so it is slow (20-60 s). On Azure we use a hosted model that
-   answers in under a second."
+   processor, so it is slow. On Azure we use a hosted model that answers in
+   under a second."
 
-   `CACHED` in the log means the AI's answer for the same product was reused (10 minutes).
+4. Refresh the Mug page: it is instant, and the log shows `CACHED` (the AI's
+   answer for the same product is reused for 10 minutes).
 
-4. Stop the local shop (press **Ctrl+C** in the AI log window first):
+5. Stop the local shop (press **Ctrl+C** in the AI log window first):
 
    ```bash
    ./shop.sh stop
@@ -162,15 +166,19 @@ In Git Bash, in `infra/azure` (the shop is already on from the checklist):
 2. In the Azure portal tab (resource group **rg-poc-group-d**), show:
    - the 10 **Container Apps** (the shop's services),
    - **Cosmos DB** (the NoSQL database where v2 stores its decisions),
-   - **Log Analytics** (logs), and the **budget** ($10/month with alerts).
+   - **Log Analytics** (logs),
+   - the **budget**: left menu **Cost Management > Budgets** ($10/month, alerts at 50/80/100%).
 
 ---
 
-## Demo 4: Azure, AI recommendations (v2) and moving traffic by hand
+## Demo 4: Azure, AI recommendations (v2) and the canary
 
 v1 and v2 run side by side as two versions (revisions) of the recommendation
 service. Azure sends each request to one of them, by the share we set. The
-shop cannot tell which one answered.
+shop cannot tell which one answered. This traffic split is the facade of the
+strangler pattern.
+
+### Part A: v2 on Azure, a traffic step and a rollback by hand
 
 1. Send all recommendation requests to v2:
 
@@ -180,11 +188,14 @@ shop cannot tell which one answered.
 
    **You should see:** `Traffic: v1 0%, v2 100%`
 
-2. Open a **second** Git Bash window in `infra/azure` and start the AI log:
+2. Open a **second** Git Bash window in `infra/azure` and start the AI log
+   (it shows each v2 decision as it is stored in Cosmos DB):
 
    ```bash
    ./canary.sh watch
    ```
+
+   Wait for `Watching v2 decisions in Cosmos DB ...` (about 20 seconds).
 
 3. Open the [Mug on the Azure shop](https://frontend.blueflower-54b52d82.canadacentral.azurecontainerapps.io/product/6E92ZMYYFZ).
 
@@ -199,7 +210,7 @@ shop cannot tell which one answered.
    The first product after switching can take a few seconds while v2 wakes up.
 
    **Say:** "v2 now runs on Azure. The model is `gpt-oss-20b` on Groq's free
-   plan; every decision is stored in Cosmos DB."
+   plan; every decision is stored in Cosmos DB, and this log reads them from there."
 
    **Show the API change:** open [docs/api.md](docs/api.md). **Say:** "We
    redesigned the recommendation API: the caller sends `max_results`, and the
@@ -207,7 +218,7 @@ shop cannot tell which one answered.
    old clients still work. Both v1 and v2 implement it, so the canary still
    compares two services with the same API."
 
-4. Split the traffic:
+4. A canary step: split the traffic.
 
    ```bash
    ./canary.sh 50
@@ -224,14 +235,12 @@ shop cannot tell which one answered.
 
    **You should see:** `Traffic: v1 100%, v2 0%`. Refreshing shows random products again.
 
-   **Say:** "This traffic split is the facade of the strangler pattern. Next,
-   the canary does this automatically."
+   **Say:** "That was one canary step and a rollback by hand. Next, the canary
+   does the same automatically, and decides by itself."
 
 6. Press **Ctrl+C** in the AI log window.
 
----
-
-## Demo 5: Automatic canary (promotion, rollback, dashboard)
+### Part B: the automatic canary (rollback of a faulty v2, dashboard)
 
 The canary sends v2 a growing share of traffic: **10% → 25% → 50% → 100%**.
 At each step, simulated shoppers (the Online Boutique load generator) use the
@@ -247,7 +256,8 @@ shop, then four rules are checked ([criteria table](docs/canary-criteria.md)):
 All pass: go to the next step. Any fails: all traffic goes back to v1.
 
 1. **Start the live rollback first** (it takes about 7 minutes, so talk over it).
-   Deploy a **faulty v2**: its Groq key is wrong, so it can never reach the AI:
+   Deploy a **faulty v2**: its Groq key is wrong, so it can never reach the AI
+   (about 2 minutes):
 
    ```bash
    ./canary.sh deploy faulty
@@ -263,15 +273,21 @@ All pass: go to the next step. Any fails: all traffic goes back to v1.
    [docs/canary-results.md](docs/canary-results.md). In Run 1, the good v2
    passed every rule at 10%, 25%, 50% and 100% and was **promoted**.
 
-3. **Back in Git Bash, the rollback:** after about 7 minutes:
+3. **Back in Git Bash, the rollback:** after about 5 minutes:
 
    ```
+   Requests to recommendationservice: v1 20, v2 3. v2 decisions: 0 by the model, 0 cached, 3 fallback, 0 failed
      PASS  Availability  v2 errors 0.0% (v1 0.0%)
-     PASS  Latency       v2 p95 249 ms
+     PASS  Latency       v2 p95 135 ms
      FAIL  Correctness   0% correct
-     PASS  Cost          0 tokens per model call
+     PASS  Cost          0 tokens per model call, Azure $0.00
    ROLLBACK: a criterion was violated at 10%.
+   Traffic: v1 100%, v2 0%
    ```
+
+   The `Shop pages ... p95` line above it can show many seconds: shop
+   services that sat idle scaled to zero and wake up under the load. It is
+   not one of the four rules (recorded runs with a warm shop: 0.9-1.3 s).
 
    **Say:** "The faulty v2 never returned an error, and it was even faster.
    An error-rate check alone would have promoted it. The correctness check
@@ -295,7 +311,7 @@ All pass: go to the next step. Any fails: all traffic goes back to v1.
 
 In `infra/azure`:
 
-1. Put the good v2 back (at 0% traffic, about 1 minute):
+1. Put the good v2 back (at 0% traffic, about 2 minutes):
 
    ```bash
    ./canary.sh deploy
@@ -307,7 +323,8 @@ In `infra/azure`:
    ./cloud.sh stop
    ```
 
-3. Check it is off: every app must show `Stopped` and `0`.
+3. Check it is off: every app must show `Stopped` and `0` (if some still
+   show `1`, they are shutting down: run it again after a minute).
 
    ```bash
    ./cloud.sh status
@@ -348,16 +365,16 @@ Then `./shop.sh watch` in a second window, open Mug, and `./shop.sh stop` when d
 |---|---|
 | `Docker is not running` | Start Docker Desktop and wait for "Engine running" |
 | `Port 8080 is already used by another container` | Run `echo FRONTEND_PORT=8081 >> .env` in `infra/local`, start again, and open **http://localhost:8081** |
-| `No such file or directory` | You are in the wrong folder (`infra/local` for Demos 1-2, `infra/azure` for 3-5), or not in Git Bash |
+| `No such file or directory` | You are in the wrong folder (`infra/local` for Demos 1-2, `infra/azure` for 3-4), or not in Git Bash |
 | Demo 2 shows random products | Run `./shop.sh status`: it must say `v2 (Ollama)`. Look for `FALLBACK` in `./shop.sh watch` |
-| Demo 2: no "You May Also Like" box | The AI service is still starting: wait 30 seconds and refresh |
+| Demo 2: no "You May Also Like" box | Wait 30 seconds and refresh |
 | Demo 2 page waits 20-60 s | Normal: the AI runs on your processor. Open one product at a time |
 | Azure link shows "404" or "not found" | The cloud shop is off: run `./cloud.sh start`, then the smoke test |
 | `az: command not found` | Close and reopen Git Bash |
 | `Not logged in to Azure` | Run `az login` and sign in with your Concordia account |
 | Demo 4 still shows random products | Run `./canary.sh status`: v2 must have the share you set. Look for `FALLBACK` in `./canary.sh watch` |
 | `No v2 revision yet` | Run `./canary.sh deploy` |
-| Demo 5 fails with `no v2 requests` | Too little traffic reached v2 in 2 minutes. Run `./canary.sh rollback`, then `./canary.sh run` again without `MEASURE_MINUTES=2` |
+| Demo 4B rolls back with `no v2 requests` | Too little traffic reached v2 in 2 minutes. It still rolled back; to show the correctness failure, run `MEASURE_MINUTES=3 ./canary.sh run` |
 | The dashboard is empty | Data arrives 2-5 minutes late; refresh, and check the time range |
 
 **Whose Azure account is it?** The repository contains no credentials. Every

@@ -9,7 +9,8 @@ tell which version answered.
 |---|---|---|
 | Decision | Random products not in the context | A language model chooses, using catalog tools |
 | Context used | Only to exclude products | Names, categories and descriptions of the shopper's products |
-| On failure | Error | Falls back to v1 behaviour |
+| Reason per product | The product's category | The model's own reason |
+| When the model fails | (no model) | Falls back to v1 behaviour |
 
 ## How a request is handled
 
@@ -21,10 +22,10 @@ ListRecommendations(user_id, product_ids)
   ├─ prompt: shopper's products + candidate products (from productcatalogservice)
   ├─ model loop (max 4 steps, time budget, capped by the caller's gRPC deadline)
   │    model ──► get_products / search_catalog (optional) ──► productcatalogservice
-  │    model ──► recommend(product_ids, reason)
+  │    model ──► recommend(product_ids, product_reasons, reason)
   │
   ├─ guardrails: keep only real catalog ids, drop the shopper's own products,
-  │  dedupe, limit 5, top up with random products to match v1's response size
+  │  dedupe, keep max_results (default 5), top up with random products to reach it
   │
   └─ any error, timeout or no valid ids ───────────────────► v1 random ("fallback")
 ```
@@ -52,7 +53,7 @@ tools first:
 | `browse_category` | catalog cache | All products in one category (up to 40) |
 | `get_products` | catalog cache | Descriptions of specific products |
 | `search_catalog` | `ProductCatalogService.SearchProducts` | Keyword search; returns a hint when nothing matches |
-| `recommend` | none | Final answer: product ids and a one-sentence reason |
+| `recommend` | none | Final answer: product ids, a short reason per product, and a one-sentence summary |
 
 On the last step only `recommend` is offered, so the model must answer.
 
@@ -69,13 +70,15 @@ Log Analytics on Azure) and, if configured, written to Cosmos DB
 | `timestamp` | ISO 8601 | When the request was served |
 | `version` | `"v2"` | Lets the canary split metrics by version |
 | `contextProductIds` | string[] | Products the shopper is viewing or has in the cart |
+| `maxResults` | int | How many products the caller asked for (after the default) |
 | `recommendedProductIds` | string[] | What was returned |
-| `outcome` | `agent` \| `cached` \| `fallback` | Who decided |
+| `productReasons` | string[] | The reason shown for each returned product, same order |
+| `outcome` | `agent` \| `cached` \| `fallback` \| `error` | Who decided (`error`: the catalog was unreachable and the request failed) |
 | `fallbackReason` | string | Why the agent fell back (empty otherwise) |
 | `reason` | string | The model's one-sentence explanation |
 | `toolCalls` | object[] | Tool name and arguments, in order |
 | `steps` | int | Model calls made |
-| `toppedUp` | int | Random products added to reach 5 |
+| `toppedUp` | int | Random products added to reach `maxResults` |
 | `model` | string | Model id, or `none` |
 | `promptTokens`, `completionTokens` | int | Model usage for this request |
 | `estimatedCostUsd` | number | Tokens × configured prices |
@@ -161,11 +164,11 @@ Check your Groq rate limits before using `--rounds` for a larger sample.
 | `MODEL_BASE_URL` | empty | OpenAI-compatible endpoint. Without it every request uses the fallback. |
 | `MODEL_API_KEY` | empty | **Secret**: Container Apps secret or local `.env`, never in git. Not needed for Ollama. |
 | `MODEL_NAME` | `qwen3:4b-instruct` | Any chat model with tool calling on that endpoint |
-| `MODEL_MAX_TOKENS` | `300` | Per model call |
+| `MODEL_MAX_TOKENS` | `300` | Per model call (the local shop and Azure use `600`) |
 | `MODEL_REASONING_EFFORT` | empty | Optional OpenAI-compatible reasoning setting, e.g. `low` for Groq |
 | `MODEL_TOOL_CHOICE` | empty | Optional name of a specific tool to require, e.g. `recommend` in a single-step run |
 | `MODEL_INPUT_PRICE_PER_MTOK`, `MODEL_OUTPUT_PRICE_PER_MTOK` | `0` | USD per million tokens, for cost per request (0 for local inference) |
-| `MAX_RECOMMENDATIONS` | `5` | Same as v1 |
+| `MAX_RECOMMENDATIONS` | `5` | Default when the caller sends no `max_results`; same as v1 |
 | `MAX_AGENT_STEPS` | `4` | `1` = decide in one call from the shortlist (used for local CPU inference) |
 | `SHORTLIST_SIZE` | `20` | Candidates in the prompt; the rest are reachable through tools |
 | `AGENT_TIMEOUT_SECONDS` | `8` | Overall model budget per request |

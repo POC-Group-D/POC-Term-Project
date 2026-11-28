@@ -24,13 +24,13 @@ param imageRegistry string = 'us-central1-docker.pkg.dev/online-boutique-ci/micr
 @description('Upstream Online Boutique release.')
 param imageTag string = 'v0.10.7'
 
-@description('Image for recommendationservice. v1 is the unmodified upstream image.')
+@description('Image for recommendationservice v1. deploy.sh passes our v1 build (recommendation API version 2).')
 param recommendationImage string = '${imageRegistry}/recommendationservice:${imageTag}'
 
-@description('Frontend image. Defaults to upstream (9 products); set to the /catalog image once it is in a registry.')
+@description('Frontend image. Defaults to upstream; deploy.sh passes our build (API version 2, 200-product pictures).')
 param frontendImage string = '${imageRegistry}/frontend:${imageTag}'
 
-@description('Product catalog image. Defaults to upstream (9 products); set to the /catalog image once it is in a registry.')
+@description('Product catalog image. Defaults to upstream (9 products); deploy.sh passes the 200-product build.')
 param productCatalogImage string = '${imageRegistry}/productcatalogservice:${imageTag}'
 
 @description('0 = scale to zero when idle (free-tier friendly). 1 = always on (for demos).')

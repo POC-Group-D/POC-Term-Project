@@ -3,7 +3,7 @@
 Runs the full Online Boutique (11 microservices + Redis) on Docker, with
 either v1 or v2 of `recommendationservice`. No cloud resources are used.
 
-**New here? Follow [Getting started](../../README.md#getting-started-local-free-about-15-minutes)
+**For the class demos, follow [Demos 1 and 2](../../README.md#demo-1-local-shop-random-recommendations-v1)
 in the main README.** This page is the reference for the same stack.
 
 Run every command from this folder (`infra/local`), in Git Bash on Windows.
@@ -22,7 +22,7 @@ Memory: about 4 GB for v1, about 7 GB for v2 (the model takes about 3 GB).
 
 ## Commands
 
-`./shop.sh v2 | v1 | watch | test | status | stop` covers the everyday tasks.
+`./shop.sh v1 | v2 | groq | watch | test | status | stop` covers the everyday tasks.
 The full Docker Compose commands it runs:
 
 | Task | Command |
@@ -55,7 +55,8 @@ Copy `.env.example` to `.env` (git-ignored) and change what you need:
 | `LOAD_USERS`, `LOAD_RATE` | `10`, `1` | Load generator users and spawn rate |
 | `MODEL_BASE_URL`, `MODEL_API_KEY`, `MODEL_NAME` | local Ollama | Use a hosted OpenAI-compatible API instead (set all three) |
 | `OLLAMA_MODEL` | `qwen3:4b-instruct` | Local model to download and use |
-| `AGENT_TIMEOUT_SECONDS`, `MAX_AGENT_STEPS`, `SHORTLIST_SIZE` | `60`, `1`, `12` | Agent limits tuned for CPU; see `agent-service/README.md` |
+| `AGENT_TIMEOUT_SECONDS`, `MAX_AGENT_STEPS`, `SHORTLIST_SIZE`, `MODEL_MAX_TOKENS` | `60`, `1`, `12`, `600` | Agent limits tuned for CPU; see `agent-service/README.md` |
+| `GROQ_API_KEY` | empty | Your Groq Free key, for `./shop.sh groq` |
 
 After changing `.env`, run the start command again.
 
@@ -65,7 +66,7 @@ The local model handles one request at a time at about 30 prompt tokens per
 second, so each new product page takes about 20-40 s. Ollama also keeps
 working on a request after the agent has given up on it, so many overlapping
 requests (several tabs, the load generator) cause timeouts and fallbacks.
-A hosted API answers in about 1-2 s and is planned for the Azure canary.
+On Azure, v2 uses a hosted model (Groq) that answers in under a second.
 
 ## Port map (inside the Docker network)
 
