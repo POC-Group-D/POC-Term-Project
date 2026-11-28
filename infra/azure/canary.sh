@@ -80,7 +80,8 @@ deploy() {
 
   # Secrets live in Azure, never in the repository.
   cosmos_settings
-  az containerapp secret set "${ARGS[@]}" --output none --secrets \
+  # (Its warning to restart the app does not apply: the new revision below reads the secrets.)
+  az containerapp secret set "${ARGS[@]}" --output none --only-show-errors --secrets \
     "groq-key=$(groq_key)" "cosmos-key=$COSMOS_KEY"
 
   # v2 = v1's settings (port, catalog address) + the agent image and model.
@@ -141,28 +142,39 @@ show_status() {
     --output table
 }
 
+# Follow v2's decisions as they are stored in Cosmos DB, one line each. (The
+# Azure log stream cannot be piped on Windows: the CLI holds its output back.)
 watch_v2() {
-  local v2
-  v2="$(label_of v2)"
-  [[ -n "$v2" ]] || { echo "No v2 revision yet. Run: ./canary.sh deploy" >&2; exit 1; }
-  echo "Watching v2 decisions on Azure (open product pages in the shop; Ctrl+C to stop)..."
-  az containerapp logs show "${ARGS[@]}" --revision "$v2" --type console --follow --tail 0 --format text \
-    | python -u -c '
-import json, sys
-for line in sys.stdin:
-    start = line.find("{")
-    try:
-        r = json.loads(line[start:])
-    except ValueError:
-        continue
-    if start < 0 or r.get("message") != "recommendation served":
-        continue
-    outcome = r["outcome"].upper()
-    seconds = r["latencyMs"] / 1000
-    tokens = r["promptTokens"] + r["completionTokens"]
-    detail = r["reason"] or r["fallbackReason"]
-    model = r["model"]
-    print(f"{outcome:8} {seconds:5.1f} s | model: {model} | tokens: {tokens} | {detail}", flush=True)
+  local py
+  [[ -n "$(label_of v2)" ]] || { echo "No v2 revision yet. Run: ./canary.sh deploy" >&2; exit 1; }
+  py="$(tools_python)"
+  cosmos_settings
+  echo "Watching v2 decisions in Cosmos DB (open product pages in the shop; Ctrl+C to stop)..."
+  COSMOS_ENDPOINT="$COSMOS_ENDPOINT" COSMOS_KEY="$COSMOS_KEY" "$py" -u -c '
+import os, time
+from azure.cosmos import CosmosClient
+
+records = (CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=os.environ["COSMOS_KEY"])
+           .get_database_client("recommendations").get_container_client("agent-decisions"))
+since, seen = int(time.time()) - 2, set()
+try:
+    while True:
+        new = [r for r in records.query_items(
+                   "SELECT * FROM c WHERE c._ts >= @since",
+                   parameters=[{"name": "@since", "value": since}], enable_cross_partition_query=True)
+               if r["id"] not in seen]
+        for r in sorted(new, key=lambda r: r["timestamp"]):
+            seen.add(r["id"])
+            since = max(since, r["_ts"])
+            outcome = r["outcome"].upper()
+            seconds = r["latencyMs"] / 1000
+            tokens = r["promptTokens"] + r["completionTokens"]
+            detail = r["reason"] or r["fallbackReason"]
+            model = r["model"]
+            print(f"{outcome:8} {seconds:5.1f} s | model: {model} | tokens: {tokens} | {detail}")
+        time.sleep(2)
+except KeyboardInterrupt:
+    pass
 '
 }
 

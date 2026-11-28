@@ -27,6 +27,9 @@ services:
       AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-60}
       MAX_AGENT_STEPS: ${MAX_AGENT_STEPS:-1}
       SHORTLIST_SIZE: ${SHORTLIST_SIZE:-12}
+      # The small model sometimes lists more products than asked, each with a
+      # reason; 300 tokens then cut its answer off mid-way and v2 fell back.
+      MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-600}
       COSMOS_ENDPOINT: ${COSMOS_ENDPOINT:-}
       COSMOS_KEY: ${COSMOS_KEY:-}
     depends_on:

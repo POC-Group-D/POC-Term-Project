@@ -59,6 +59,9 @@ check_port_free() {
 
 ready() {
   local url="http://localhost:$(port)" attempt
+  # A new recommendationservice container gets a new address, and the frontend
+  # would keep calling the old one for about 30 s. Restarting it reconnects now.
+  docker compose -f docker-compose.yml restart frontend >/dev/null 2>&1
   echo "Waiting for the shop homepage..."
   for ((attempt = 1; attempt <= 30; attempt++)); do
     if curl --noproxy '*' --fail --silent --max-time 2 --output /dev/null "$url/"; then

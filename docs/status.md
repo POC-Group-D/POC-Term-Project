@@ -80,7 +80,7 @@ From `Project_Description-Fall2026_Updated.pdf`.
   It is **stopped** between demos (`./cloud.sh start` / `stop`).
 - **recommendationservice revisions:** label `v1` =
   `recommendationservice--v1-1116-2130` (our v1 image, API version 2), label
-  `v2` = `recommendationservice--v2-1123-1840` (Groq). The split is v1 100%,
+  `v2` = `recommendationservice--v2-1128-1244` (Groq, `latest` image, same code). The split is v1 100%,
   v2 0%. Older revisions have 0% and scale to zero, so they cost nothing.
 - **Images:** `ghcr.io/poc-group-d/{recommendationservice-v2,
   recommendationservice-v1, productcatalogservice-200, frontend}`. CI tags
@@ -99,7 +99,7 @@ From `Project_Description-Fall2026_Updated.pdf`.
 ## How to run things
 
 All demo steps are in the [README](../README.md): a before-class checklist,
-Demos 1-5 with what to type, what you should see and what to say, and an
+Demos 1-4 with what to type, what you should see and what to say, and an
 after-class checklist.
 
 | Script | Purpose |
@@ -148,7 +148,7 @@ after-class checklist.
    promote/rollback decisions, extra feature, cost monitoring, what works
    and what doesn't, cloud strengths and limits. Every member presents,
    demos or answers questions.
-3. **Backup demo video** of Demos 3-5. It needs the Azure shop on for about
+3. **Backup demo video** of Demos 3-4. It needs the Azure shop on for about
    20-30 minutes; ask before starting.
 4. **Rehearse** the live demo from the README once.
 5. **Source package** `D4-project-GroupD.zip` (without `.venv` folders or
