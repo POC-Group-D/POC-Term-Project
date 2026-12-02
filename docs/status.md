@@ -80,7 +80,7 @@ From `Project_Description-Fall2026_Updated.pdf`.
   It is **stopped** between demos (`./cloud.sh start` / `stop`).
 - **recommendationservice revisions:** label `v1` =
   `recommendationservice--v1-1116-2130` (our v1 image, API version 2), label
-  `v2` = `recommendationservice--v2-1128-1244` (Groq, `latest` image, same code). The split is v1 100%,
+  `v2` = `recommendationservice--v2-1202-1629` (Groq, `latest` image, same code). The split is v1 100%,
   v2 0%. Older revisions have 0% and scale to zero, so they cost nothing.
 - **Images:** `ghcr.io/poc-group-d/{recommendationservice-v2,
   recommendationservice-v1, productcatalogservice-200, frontend}`. CI tags

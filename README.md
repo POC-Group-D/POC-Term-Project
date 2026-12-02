@@ -309,11 +309,13 @@ All pass: go to the next step. Any fails: all traffic goes back to v1.
 4. **Back in Git Bash, the rollback:** after about 5 minutes:
 
    ```
-   Requests to recommendationservice: v1 20, v2 3. v2 decisions: 0 by the model, 0 cached, 3 fallback, 0 failed
-     PASS  Availability  v2 errors 0.0% (v1 0.0%)
-     PASS  Latency       v2 p95 135 ms
-     FAIL  Correctness   0% correct
-     PASS  Cost          0 tokens per model call, Azure $0.00
+   Requests to recommendationservice: v1 33, v2 10. v2 decisions: 0 by the model, 0 cached, 10 fallback, 0 failed
+     PASS  Availability  v2 errors 0.0% (v1 0.0%)                 (rule: <= 1%, at most 1 pt above v1)
+     PASS  Latency       v2 p95 213 ms                            (rule: <= 2000 ms)
+     FAIL  Correctness   0% correct                               (rule: >= 95%)
+     PASS  Cost          0 tokens per model call, Azure $0.00     (rule: <= 1500 tokens, < $8)
+   A criterion was violated.
+
    ROLLBACK: a criterion was violated at 10%.
    Traffic: v1 100%, v2 0%
    ```
