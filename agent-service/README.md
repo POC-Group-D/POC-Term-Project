@@ -152,7 +152,7 @@ demo configuration unchanged.
 
 The check prints results in PowerShell. To see Groq recommendations on a
 product page, follow the
-[Groq browser demo](../README.md#optional-demo-2-with-groq-instead-of-ollama).
+[Groq browser demo](../README.md#optional-extras).
 Check your Groq rate limits before using `--rounds` for a larger sample.
 
 ## Configuration
