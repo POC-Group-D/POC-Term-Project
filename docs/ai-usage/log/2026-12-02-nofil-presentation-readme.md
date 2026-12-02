@@ -43,3 +43,28 @@ README:
   `az: command not found`, Groq as a fallback if Demo 2 is too slow, the
   dashboard link).
 - `agent-service/README.md`: fixed a link to a README section that was renamed.
+
+## Azure dry run of Demos 3 and 4
+
+Prompt 2: "Yes, run it" (start the cloud shop and run Demos 3-4).
+
+Spend before and after: $0.00 of the $10 budget. About 16 minutes of shop
+time (16:17-16:33), then `./cloud.sh stop` (every app `Stopped`, 0 copies).
+
+- Before class: `./cloud.sh start`; `./smoke-test.sh` (no URL) 5/5 in 26 s;
+  `./canary.sh status` v1 100% / v2 0%.
+- Demo 3: Mug shows 4 random products with category reasons; 10 Container Apps.
+- Demo 4A: `./canary.sh 100`: Mug shows coffee items with the AI's reasons
+  in 0.66 s; `./canary.sh watch` printed `AGENT 0.4 s ... 792 tokens`, then
+  `CACHED` on refresh. `./canary.sh 50`: 3 of 12 refreshes v1, 9 v2.
+  `./canary.sh rollback`: 6 of 6 v1.
+- Demo 4B: `./canary.sh deploy faulty` (1 min 38 s), then
+  `MEASURE_MINUTES=2 ./canary.sh run` (6 min): v2 10 requests, all
+  fallbacks; availability, latency (213 ms) and cost passed, correctness 0%
+  failed: `ROLLBACK ... at 10%`, traffic back to v1 100%.
+- After class: `./canary.sh deploy` created `recommendationservice--v2-1202-1629`
+  from the `latest` image; at 100% it answered Sunglasses with AI picks in
+  0.9 s; rolled back to v1 100%.
+
+The README's sample rollback output now matches what the script prints
+today (it includes the rule next to each criterion).
