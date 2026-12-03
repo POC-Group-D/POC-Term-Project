@@ -102,3 +102,18 @@ What the assistant produced:
   (tokens are stored; cost is computed at list prices).
 - Advice recorded in the guide: do not deploy the faulty v2 before Demo 4A,
   because it takes over the `v2` label.
+
+## Rahil's contribution
+
+Prompt 7: "Delete the merged branch. Also update the report ... For Rahil,
+add that he built the presentation slides, including the presentation
+proposal, and contributed to the final presentation report and project
+documentation ... he tested the code because he ran everything on his end
+... he did the code review."
+
+What the assistant produced:
+
+- Deleted the merged branch `nofil-presentation-readme` (local and remote).
+- `docs/report/D4-report-GroupD.tex`: filled in Rahil's entry under
+  "Contribution of Each Member" with the wording above; recompiled the PDF
+  (still 6 pages). The report README no longer asks to fill in TODOs.

@@ -3,8 +3,7 @@
 `D4-report-GroupD.tex` is the final report in IEEE conference format
 (`IEEEtran`). `D4-report-GroupD.pdf` is the compiled version to submit.
 
-Before submitting, fill in every red **[TODO: ...]** (member contributions)
-and recompile.
+After any change to the `.tex` file, recompile the PDF.
 
 ## Recompile
 
