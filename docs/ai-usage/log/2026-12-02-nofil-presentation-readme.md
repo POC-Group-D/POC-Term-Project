@@ -68,3 +68,37 @@ time (16:17-16:33), then `./cloud.sh stop` (every app `Stopped`, 0 copies).
 
 The README's sample rollback output now matches what the script prints
 today (it includes the rule next to each criterion).
+
+## D4 slides and study guide
+
+Prompts:
+
+3. "Update the final presentation ... continue on the previous presentations
+   ... mention the API change ... keep it simple ... look at the project
+   requirements."
+4. "Fix the color layout. Keep it simple ... make it look simpler where
+   possible."
+5. "Write a study guide ... include everything we have done in the project
+   and everything from the presentation ... add questions the professor
+   might ask."
+6. "Review your document to make sure it's accurate." Then: export it to
+   Word, add the slides and the guide to the repository, and merge.
+
+What the assistant produced:
+
+- `docs/presentation/D4-presentation-GroupD.pptx` and `.pdf`: the D3 deck
+  extended to 13 slides covering the D4 requirements (API change, data
+  model, canary criteria and results, v1 vs v2 cost and latency, cost
+  monitoring, extra feature, works / doesn't work, live demo), with speaker
+  notes per slide; then restyled in plain navy and grey.
+- `docs/presentation/D4-Study-Guide-GroupD.docx`: a study guide following
+  the slides, with the core concepts, the demo plan, the project history and
+  about 30 likely questions with model answers.
+- The review checked the guide against the code, scripts and docs and fixed:
+  the D1-D3 history (D3 showed v2 only locally; the canary ran on Nov 16),
+  the API dates (the full promotion ran on the original API; API version 2
+  was re-checked with single steps), Groq latency per call (0.5-1.4 s), the
+  availability rule (the higher of two error rates) and per-answer cost
+  (tokens are stored; cost is computed at list prices).
+- Advice recorded in the guide: do not deploy the faulty v2 before Demo 4A,
+  because it takes over the `v2` label.
