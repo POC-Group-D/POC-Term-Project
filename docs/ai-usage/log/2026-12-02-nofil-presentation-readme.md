@@ -117,3 +117,18 @@ What the assistant produced:
 - `docs/report/D4-report-GroupD.tex`: filled in Rahil's entry under
   "Contribution of Each Member" with the wording above; recompiled the PDF
   (still 6 pages). The report README no longer asks to fill in TODOs.
+
+## Demo 4 step-by-step sheet
+
+Prompt 8: "Tomorrow ... I am only going to demo 4 ... write a simple demo
+file where you start from the beginning ... everything that needs to be done
+in Git Bash ... add a small 1 to 2 line [note] on what is happening so that
+I can also say [it]."
+
+What the assistant produced:
+
+- `docs/presentation/D4-demo-4-steps.md`: setup from a fresh Git Bash
+  window, then Demo 4 Parts A and B, the dashboard, and the after-class
+  shutdown, with the expected output and a short "Say" line per step. The
+  quoted messages were checked against the scripts and the dashboard panel
+  names; Azure was checked read-only (apps stopped, v1 100% / v2 0%).
