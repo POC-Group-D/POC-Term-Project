@@ -42,7 +42,7 @@ From `Project_Description-Fall2026_Updated.pdf`.
 | — | Monitoring dashboard | ✅ Azure Monitor workbook | `infra/azure/dashboard.bicep`, `./dashboard.sh` |
 | — | Extra feature | ✅ Docker + GitHub Actions CI building 4 images to GHCR | `.github/workflows/images.yml` |
 | D1-D3 | Group info, scope slides, progress demo | ✅ Done (D3: Demos 1-3 shown; feedback about the API) | slides in the parent folder |
-| D4 | Presentation, live demo with a canary step and a rollback, backup video, IEEE report (5-8 pages), source zip | ⏳ Report complete; slides, video, zip to do | [report/](report/) |
+| D4 | Presentation, live demo with a canary step and a rollback, backup video, IEEE report (5-8 pages), source zip | ⏳ Report and slides complete; video, zip to do | [report/](report/), [presentation/](presentation/) |
 
 ## Key results
 
@@ -142,12 +142,10 @@ after-class checklist.
 
 1. **Report:** checked on 2026-11-28 against the recorded results (6 pages).
    Submit `docs/report/D4-report-GroupD.pdf`.
-2. **D4 slides** (`D4-presentation-GroupD.pdf/.ppt`): 15 minutes covering
-   service, architecture, data model, migration method, criteria, v1-v2
-   comparison (cost plus one quality attribute), canary steps, dashboard,
-   promote/rollback decisions, extra feature, cost monitoring, what works
-   and what doesn't, cloud strengths and limits. Every member presents,
-   demos or answers questions.
+2. **D4 slides:** done, `docs/presentation/D4-presentation-GroupD.pptx`
+   (and `.pdf`): 13 slides with speaker notes, plus a study guide
+   (`D4-Study-Guide-GroupD.docx`) with likely questions. Still to agree:
+   who presents, demos and answers which part (every member must).
 3. **Backup demo video** of Demos 3-4. It needs the Azure shop on for about
    20-30 minutes; ask before starting.
 4. **Rehearse** the live demo from the README once (all four demos were
