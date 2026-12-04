@@ -106,7 +106,7 @@ real users. Results at production load may differ.
 \end{itemize}
 
 \subsection{Methodology}
-We worked in phases, merged through five pull requests:
+We worked in phases, merged into \texttt{main} through pull requests:
 \begin{enumerate}
 \item local Docker setup and a contract smoke test;
 \item Azure foundation: budget and alerts before the first deployment,
@@ -114,7 +114,7 @@ Bicep templates and v1 on Container Apps;
 \item the v2 agent, unit-tested against a scripted model;
 \item canary tooling, criteria and measurements;
 \item the API redesign, which answered the lecturer's feedback after the
-first demo;
+D3 progress demo;
 \item an end-to-end review: every test and script run again, faults
 injected locally, four findings fixed, and v2 redeployed and re-measured on
 Azure before the code was merged into \texttt{main};
@@ -143,7 +143,7 @@ Nov.\ 16 & v2 on Azure (Groq); canary scripts, criteria, measurements; dashboard
 Nov.\ 16 & Recommendation API version 2 (lecturer's feedback) \\
 Nov.\ 23 & Code review and fixes; v2 redeployed and re-measured; merged into \texttt{main} \\
 Nov.\ 28 & Rehearsal of the four demos; rollback repeated on the final code \\
-Week 12 & D4 presentation, live demo, report \\
+Dec.\ 3 (Week 12) & D4 presentation, live demo, report \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -374,17 +374,17 @@ load, each step also records the p95 of whole shop pages from the load
 generator. v1 needs only one catalog call and no model call.
 
 \begin{table}[t]
-\caption{Canary criteria (fixed in advance; violation $\Rightarrow$ roll back to v1)}
+\caption{Canary criteria (fixed in advance)}
 \label{tab:criteria}
-\centering\small
-\begin{tabularx}{\columnwidth}{@{}lYl@{}}
+\centering\footnotesize
+\begin{tabularx}{\columnwidth}{@{}lYlL{0.15\columnwidth}@{}}
 \toprule
-Metric & Measured as & v2 threshold \\
+Metric & Measured as & v2 threshold & Action if violated \\
 \midrule
-Availability & 5xx, timeouts and gRPC errors / requests, per revision & $\le$1\%, $\le$v1+1 pt \\
-Latency & p95 of v2 \texttt{latencyMs} over the step & $\le$2000\,ms \\
-Correctness & share of v2 responses passing all rules & $\ge$95\% \\
-Cost & tokens per model call; Azure spend & $\le$1500; $<$\$8 \\
+Availability & 5xx, timeouts and gRPC errors / requests, per revision & $\le$1\%, $\le$v1+1 pt & roll back to v1 \\
+Latency & p95 of v2 \texttt{latencyMs} over the step & $\le$2000\,ms & roll back to v1 \\
+Correctness & share of v2 responses passing all rules & $\ge$95\% & roll back to v1 \\
+Cost & tokens per model call; Azure spend & $\le$1500; $<$\$8 & roll back to v1, stop the canary \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -561,8 +561,8 @@ well. The local CPU model is too slow for real shoppers (20--60\,s), so it
 is useful only for development. Groq's free plan allows about ten fresh
 model decisions per minute, which limits how much load a canary step can
 apply, and it occasionally rejects an answer in which the model did not
-call the required tool; the agent then falls back. And the reasons for
-v1's and v2's random picks are generic, so a
+call the required tool; the agent then falls back. And the reasons
+given with random picks (v1's, and v2's fallbacks) are generic, so a
 shopper can tell a random pick from an AI pick by its wording, even though
 the API cannot.
 
