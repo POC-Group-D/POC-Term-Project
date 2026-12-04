@@ -18,7 +18,6 @@
   framerule=0.3pt,xleftmargin=2pt,xrightmargin=2pt,aboveskip=4pt,belowskip=4pt}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
-\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
 \begin{document}
 
@@ -28,106 +27,108 @@ A Canary Migration of Online Boutique on Azure}
 \author{
 \IEEEauthorblockN{Mustafa Ghouri (40355660), Nofil Siddiqui (40292948), Rahil Shah (40329714)}
 \IEEEauthorblockA{COEN 424/6313 Programming on Cloud, Fall 2026, Group D (Option B)\\
-Concordia University, Montr\'eal, Canada}
+Concordia University, Montreal, Canada}
 }
 
 \maketitle
 
 \begin{abstract}
-We deployed Google's Online Boutique, an e-commerce application of eleven
-gRPC microservices, on Azure Container Apps and replaced one component, the
-recommendation service, with an AI agent. The original service (v1) returns
-random products. The agent (v2) gives a language model the shopper's
-products, the store's categories and a shortlist of candidates from the
-catalog. The model chooses the products by calling a \texttt{recommend}
-tool, and the agent validates its choice before answering. It falls back to
-v1's behaviour on any failure. We redesigned the recommendation API so the
-caller sets the number of results and every product carries a reason. The
-change is backward compatible and implemented by both versions. Traffic is
-moved from v1 to v2 with a strangler-pattern canary: Container Apps
-revision traffic splitting, steps of 10, 25, 50 and 100\%, load from the
-Online Boutique load generator, and four criteria fixed in advance
-(availability, p95 latency, correctness, cost). The canary promoted v2 with
-0\% errors, a p95 latency of 645--1362\,ms and 100\% correct responses. A
-fault-injected v2 with an invalid model key was rolled back at the first
-step. Its error rate was still 0\%, and only the correctness check caught
-it. At list prices v2 costs about 1.45 times v1 per request. The actual bill
-was \$0 because every service stayed within a free tier.
+We deployed Google's Online Boutique, an online shop made of eleven
+microservices that talk to each other over gRPC, on Azure Container Apps.
+Then we replaced one service, the recommendation service, with an AI agent.
+The original version (v1) picks random products. The new version (v2) sends
+the shopper's products and a short list of candidate products to a language
+model. The model picks the products by calling a tool, and the agent checks
+the answer before it sends it. If anything fails, v2 returns random products,
+like v1. We also changed the recommendation API: the caller now says how many
+products it wants, and each product comes with a reason. Both versions use
+the new API. We moved traffic from v1 to v2 with a canary in four steps (10,
+25, 50 and 100\%), using Azure's traffic splitting between revisions. At each
+step we checked four criteria that we set before the first run:
+availability, p95 latency, correctness and cost. v2 passed every step with
+0\% errors, a p95 latency of 645--1362\,ms and 100\% correct answers, so it
+was promoted. Then we deployed a broken v2 with an invalid model key. It also
+had 0\% errors, but its correctness was 0\%, so the canary rolled it back at
+the first step. At list prices, v2 costs about 1.45 times as much as v1 per
+request. Our real bill was \$0 because we stayed inside free plans.
 \end{abstract}
 
 \begin{IEEEkeywords}
-microservices, AI agents, canary release, strangler pattern, Azure Container Apps, gRPC, API evolution
+microservices, AI agents, canary release, strangler pattern, Azure Container Apps, gRPC
 \end{IEEEkeywords}
 
 \section{Introduction}
 
 \subsection{Goal}
-Show that a component of a running cloud application can be replaced by an
-AI agent \emph{safely}. The agent must keep the component's contract, be
-introduced gradually, be measured against criteria fixed in advance, and be
-withdrawn automatically when it misbehaves.
+Our goal was to replace one part of a running cloud application with an AI
+agent, and to do it \emph{safely}. The agent had to keep the same API,
+receive traffic step by step, be checked against criteria set in advance,
+and be removed automatically if it failed a check.
 
 \subsection{Problem Statement}
-Large language models make it attractive to turn rule-based services into
-agents that reason about each request. An agent can fail in ways a
-deterministic service does not. It can be slow, expensive per call, or
-rate-limited. It can also return a response that is well-formed but wrong,
-for example a product ID that does not exist or one the shopper already
-owns. Such responses do not raise errors, so the usual availability
-monitoring misses them. A migration therefore needs a facade that controls
-which version serves each request, and criteria that test correctness as
-well as errors and latency.
+Many teams want to replace rule-based services with AI agents. But an agent
+can fail in ways a normal service does not. It can be slow, every call to the
+model can cost money, and the model provider can limit how many calls it
+accepts. An agent can also return an answer that looks fine but is wrong, for
+example a product that does not exist or one that is already in the cart.
+This kind of answer does not cause an error, so the error rate alone does not
+show it. So a migration needs two things: a way to control which version
+answers each request, and checks that test whether the answers are correct,
+not only whether they are fast and error-free.
 
 \subsection{Objectives}
 \begin{enumerate}
-\item Deploy Online Boutique~\cite{boutique} on a public cloud, using
-platform-specific features: Azure Container Apps, revisions, and Cosmos DB.
-\item Build an AI agent version (v2) of the recommendation service that
-uses a model to choose and call tools, with a fallback to v1.
-\item Redesign the recommendation API in a backward-compatible way and
-implement it in both versions.
-\item Canary traffic from v1 to v2 in at least three steps, with one
-promotion and one rollback.
-\item Monitor both versions on an Azure Monitor dashboard, and report cost
-per request and total cost.
+\item Deploy Online Boutique~\cite{boutique} on a public cloud and use
+features of that platform: Azure Container Apps, its revisions, and
+Cosmos DB.
+\item Build an AI agent version (v2) of the recommendation service, in which
+a model chooses the products by calling tools, with a fallback to v1's
+behavior.
+\item Design a new version of the recommendation API that still works with
+old clients, and implement it in both versions.
+\item Move traffic from v1 to v2 in at least three steps, with one promotion
+and one rollback.
+\item Show both versions on an Azure Monitor dashboard, and report the cost
+per request and the total cost.
 \end{enumerate}
 
 \subsection{Assumptions}
 \begin{itemize}
-\item The shop's other ten services are used unchanged, except the frontend
-(for the API change) and the product catalog (extended from 9 to 200
-products in 24 categories, so recommendations can be meaningful).
-\item All cloud resources run on an Azure for Students subscription with a
-\$10 monthly budget. Free tiers are preferred wherever they exist.
-\item The model is an open-weight model reached through an OpenAI-compatible
-API, so the provider can be changed by configuration alone.
-\item The load generator's traffic (two simulated shoppers) stands in for
-real users. Results at production load may differ.
+\item We did not change the other ten services, with two exceptions: the
+frontend, so it can show the new reasons, and the product catalog, which we
+grew from 9 to 200 products in 24 categories so the agent has real choices.
+\item Everything runs on an Azure for Students subscription with a budget of
+\$10 per month. We used free plans wherever we could.
+\item The model is reached through an OpenAI-compatible API. Because of this,
+we could switch from a local model (Ollama) to a hosted one (Groq) by
+changing only the configuration.
+\item The traffic comes from Online Boutique's load generator with two
+simulated shoppers, not from real users.
 \end{itemize}
 
 \subsection{Methodology}
-We worked in phases, merged into \texttt{main} through pull requests:
+We worked in phases. Each phase was merged into \texttt{main} through a pull
+request on GitHub:
 \begin{enumerate}
-\item local Docker setup and a contract smoke test;
-\item Azure foundation: budget and alerts before the first deployment,
-Bicep templates and v1 on Container Apps;
-\item the v2 agent, unit-tested against a scripted model;
-\item canary tooling, criteria and measurements;
-\item the API redesign, which answered the lecturer's feedback after the
-D3 progress demo;
-\item an end-to-end review: every test and script run again, faults
-injected locally, four findings fixed, and v2 redeployed and re-measured on
-Azure before the code was merged into \texttt{main};
-\item a final rehearsal of the four class demos (v1 and v2, locally and on
-Azure), which fixed three bugs in the demo scripts.
+\item the shop on Docker on a laptop, and a smoke test of the API;
+\item the Azure base: the budget and alerts first, then the Bicep templates
+and v1 on Container Apps;
+\item the v2 agent, with unit tests that use a fake model;
+\item the canary scripts, the criteria and the measurements;
+\item the new API, after the lecturer's feedback at the D3 progress demo;
+\item a full review: we ran every test and script again, broke things on
+purpose to test the fallback, fixed four problems, and deployed and measured
+v2 on Azure again;
+\item a rehearsal of the four class demos (v1 and v2, on the laptop and on
+Azure), which found and fixed three bugs in the demo scripts.
 \end{enumerate}
-Infrastructure is code (Bicep and shell scripts), and images are built by
-GitHub Actions. AI coding assistants were used throughout. The prompts,
-tools and models are logged in the repository under
-\texttt{docs/ai-usage}, as the course requires.
+All infrastructure is written as code (Bicep templates and shell scripts), and
+GitHub Actions builds the container images. We used AI coding assistants in
+this project. The prompts, tools and models are logged in the repository
+under \texttt{docs/ai-usage}, as the course requires.
 
 \subsection{Schedule}
-Table~\ref{tab:schedule} lists the milestones.
+Table~\ref{tab:schedule} shows the main milestones.
 
 \begin{table}[t]
 \caption{Schedule}
@@ -137,13 +138,13 @@ Table~\ref{tab:schedule} lists the milestones.
 \toprule
 When & Milestone \\
 \midrule
-Week 2--3 & D1 group, D2 scope: Option B, recommendation service as agent, Azure \\
-Oct.\ 23--26 & Local stack; v2 agent (local Qwen3-4B); v1 and Cosmos DB on Azure; then the D3 progress demo \\
-Nov.\ 16 & v2 on Azure (Groq); canary scripts, criteria, measurements; dashboard; cost report \\
+Week 2--3 & D1 group, D2 scope: Option B, recommendation service as the agent, Azure \\
+Oct.\ 23--26 & Shop on the laptop; v2 agent (local Qwen3-4B); v1 and Cosmos DB on Azure; then the D3 progress demo \\
+Nov.\ 16 & v2 on Azure (Groq); canary scripts, criteria and runs; dashboard; cost report \\
 Nov.\ 16 & Recommendation API version 2 (lecturer's feedback) \\
-Nov.\ 23 & Code review and fixes; v2 redeployed and re-measured; merged into \texttt{main} \\
+Nov.\ 23 & Code review and fixes; v2 deployed and measured again \\
 Nov.\ 28 & Rehearsal of the four demos; rollback repeated on the final code \\
-Dec.\ 3 (Week 12) & D4 presentation, live demo, report \\
+Dec.\ 3 & D4 presentation, live demo, report \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -151,20 +152,21 @@ Dec.\ 3 (Week 12) & D4 presentation, live demo, report \\
 \section{Project Description}
 
 \subsection{Function Provided by the Service}
-Online Boutique is a web shop: browse products, convert currency, manage a
-cart and check out. The recommendation service fills the ``You May Also
-Like'' box on product, cart and order pages. Given the shopper's products,
-it returns other products to show. v1 picks at random. v2 asks a language
-model to choose complementary products, and explains each choice to the
-shopper (for a mug, for example, Pour-Over Coffee Dripper: ``Easy pour-over
-brewing''). The frontend calls the service through its internal gRPC API
-(Section~\ref{sec:api}).
+Online Boutique is an online shop. Shoppers can browse products, change the
+currency, add items to a cart and check out. The recommendation service fills
+the ``You May Also Like'' box on the product, cart and order pages. It gets
+the shopper's products and returns other products to show. v1 picks them at
+random. v2 asks a language model to pick products that go well with them, and
+gives a reason for each one. For example, for a mug, v2 suggested a pour-over
+coffee dripper with the reason ``Easy pour-over brewing''. The frontend calls
+the service through its internal gRPC API (Section~\ref{sec:impl}).
 
 \subsection{Architectural Design}
-Fig.~\ref{fig:arch} shows the deployment. Each microservice is an Azure
-Container App in one Container Apps environment. Only the frontend has
-public HTTPS ingress. The other services talk plaintext gRPC over the
-environment's internal network. The cart uses a Redis sidecar.
+Fig.~\ref{fig:arch} shows how the shop is deployed. Each microservice runs as
+its own Azure Container App, and all the apps are in one Container Apps
+environment. Only the frontend can be reached from the internet, over HTTPS.
+The other services call each other over gRPC inside the environment. The cart
+service keeps carts in a Redis container that runs next to it (a sidecar).
 
 \begin{figure*}[t]
 \centering
@@ -194,100 +196,138 @@ environment's internal network. The cart uses a Redis sidecar.
 \node[draw,dotted,inner sep=5pt,fit=(fe)(facade)(v1)(v2)(others)(cosmos)(mon),
   label={[font=\footnotesize]above:{Azure for Students: Container Apps environment (Canada Central), Cosmos DB (West US 2)}}] {};
 \end{tikzpicture}
-\caption{Deployment. Each microservice is a Container App. The recommendation
-service runs two labelled revisions behind one internal endpoint, and the
-ingress splits requests between them by the canary's weight $p$. v2 calls
-the model and the catalog, and records every decision. Dashed: external
-service and telemetry.}
+\caption{Deployment on Azure. Each microservice is a Container App. The
+recommendation service has two labeled revisions behind one internal address,
+and Azure sends $p\,\%$ of its requests to v2. v2 calls the model and the
+catalog, and saves a record of every answer. Dashed: outside services and
+monitoring data.}
 \label{fig:arch}
 \end{figure*}
 
 \textbf{Strangler facade.} The strangler pattern~\cite{fowler-strangler}
-replaces a system piece by piece behind a facade that decides which
-implementation serves each request. Our facade is Container Apps' revision
-traffic splitting~\cite{aca-traffic}. The recommendation app runs in
-\emph{multiple-revision} mode. The v1 and v2 revisions carry the labels
-\texttt{v1} and \texttt{v2}, and the ingress weights decide each request.
-The frontend always calls \texttt{recommendationservice:80}, so it cannot
-tell which version answered.
+replaces an old system one piece at a time. A facade in front of the piece
+decides whether the old or the new version handles each request. Our facade
+is the traffic splitting feature of Container Apps~\cite{aca-traffic}. The
+recommendation app keeps two revisions running at the same time, labeled
+\texttt{v1} and \texttt{v2}, and Azure sends a set percentage of requests to
+each one. The frontend always calls the same address,
+\texttt{recommendationservice:80}, so it cannot tell which version answered.
 
-\textbf{Data model.} Products are a read-only JSON catalog in the catalog
-image. Carts are key--value pairs in Redis (\texttt{userId}~$\rightarrow$
-items and quantities). Orders are not stored: they are charged, e-mailed
-(both mocked) and discarded. Prices use a \texttt{Money} type of whole
-units plus nanos, which avoids floating-point rounding. v2 adds one
-document per response to a free-tier Cosmos DB container. The document holds
-the context, the requested number of results, the recommended IDs and their
-reasons, the outcome (\texttt{agent}, \texttt{cached}, \texttt{fallback},
-or \texttt{error} when the request failed), the model, tokens and latency. The partition key is \texttt{/userId}, and a 30-day TTL keeps
-storage inside the free tier. Writes are asynchronous, so a slow database
-never delays a recommendation. The agent keeps no conversation: each
-request is one stateless exchange. An in-memory cache (10 minutes, keyed by
-the sorted context and \texttt{max\_results}) reuses recent decisions.
-Table~\ref{tab:record} lists the fields of a decision record.
+\textbf{Data model.} Online Boutique's own data did not change. Products are
+a read-only JSON file inside the catalog service's image. Carts are stored in
+Redis as key--value pairs: the key is the user ID, and the value is the list
+of products and quantities. Orders are not stored: at checkout the order is
+paid and emailed (both are mock services) and then dropped. Prices are stored
+as whole units plus nanos (billionths), so there are no rounding errors.
+
+What v2 adds is one record for every answer it gives. The records are stored
+in Azure Cosmos DB, a NoSQL database, on its free tier.
+Table~\ref{tab:record} lists the fields. The partition key is the user ID,
+and records are deleted after 30 days so the data stays inside the free tier.
+v2 writes each record in the background, so a slow database never slows down
+a recommendation. The canary checker reads these records, and v2 also writes
+each one as a log line to Log Analytics for the dashboard. The agent keeps no
+conversation: it handles each request on its own. It does keep its recent
+decisions in memory for 10 minutes. If the same products and the same
+\texttt{max\_results} come again, it reuses the saved decision and skips the
+model call.
 
 \begin{table}[t]
-\caption{v2 decision record in Cosmos DB (one per response)}
+\caption{v2's record in Cosmos DB (one per answer)}
 \label{tab:record}
 \centering\footnotesize
 \begin{tabularx}{\columnwidth}{@{}L{0.47\columnwidth}Y@{}}
 \toprule
 Field & Meaning \\
 \midrule
-\texttt{id}, \texttt{userId} & document ID; shopper session (partition key) \\
-\texttt{timestamp}, \texttt{version} & when; \texttt{v2} \\
-\texttt{contextProductIds} & request: viewed product and cart \\
-\texttt{maxResults} & products requested (\texttt{max\_results}) \\
-\texttt{recommendedProductIds} & response, in order \\
-\texttt{productReasons} & reason per product (API version 2) \\
+\texttt{id}, \texttt{userId} & record ID; shopper (partition key) \\
+\texttt{timestamp}, \texttt{version} & time; \texttt{v2} \\
+\texttt{contextProductIds} & products the shopper is viewing or has in the cart \\
+\texttt{maxResults} & number of products asked for \\
+\texttt{recommendedProductIds} & products returned, in order \\
+\texttt{productReasons} & reason for each product \\
 \texttt{outcome} & \texttt{agent}, \texttt{cached}, \texttt{fallback} or \texttt{error} \\
-\texttt{fallbackReason}, \texttt{reason} & why the model was bypassed; the model's summary \\
-\texttt{toolCalls}, \texttt{steps}, \texttt{toppedUp} & tools called, model calls, random fill \\
-\texttt{model}, \texttt{promptTokens}, \texttt{completionTokens} & model and usage (the cost driver) \\
+\texttt{fallbackReason}, \texttt{reason} & why the model was not used; the model's summary \\
+\texttt{toolCalls}, \texttt{steps}, \texttt{toppedUp} & tools called, model calls, random products added \\
+\texttt{model}, \texttt{promptTokens}, \texttt{completionTokens} & model and tokens used (the cost) \\
 \texttt{latencyMs} & time to answer \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\subsection{Technical Implementation}
+\subsection{Technical Implementation}\label{sec:impl}
 
-\textbf{AI agent (v2).} The agent is written in Python with gRPC. It sends
-the model the shopper's products, the store's categories and a shortlist
-of 12 related candidates. The model answers by calling the
-\texttt{recommend} tool with the products it chose and a reason for each, the
-function-calling approach of tool-using models~\cite{react,toolformer}. The
-model decides which products to return, so v2 is an agent rather than a model
-that rephrases v1's output. The agent also implements a multi-step loop with
-three catalog tools (\texttt{browse\_category}, \texttt{search\_catalog},
-\texttt{get\_products}). During development the local model used them (one
-to two model calls per request), but on a CPU each extra call added tens of
-seconds. Every measured run in this report therefore used one step: the agent
-puts the catalog context in the prompt, and the model must answer with
-\texttt{recommend}. Guardrails drop IDs that are unknown, duplicated or
-already owned, and cap the list. If fewer products remain than requested,
-the list is topped up at random. If the model fails, times out or returns
-nothing usable, the agent answers with v1's random choice. The client
-therefore always receives a valid response; only an unreachable catalog
-makes the request fail (gRPC \texttt{UNAVAILABLE}, as in v1), and that
-failure is recorded too. Thirty-three unit tests run against a scripted
-model and a fake catalog, and the image build runs them. A smoke test checks
-the running shop and the API contract (\texttt{max\_results} and a reason
-per product) against either version.
+\textbf{AI agent (v2).} v2 is written in Python and uses gRPC.
+Fig.~\ref{fig:sequence} shows how it answers one request. It gets the
+product list from the catalog service, then sends the model one prompt with
+the shopper's products, the store's categories and a short list of 12
+related products. The model answers by calling a tool named
+\texttt{recommend} with the products it chose and a reason for each
+one~\cite{react,toolformer}. The model decides which products to return, so
+v2 is an agent, not a model that only rewrites v1's answer. The agent also
+has three catalog tools that the model can call over several steps
+(\texttt{browse\_category}, \texttt{search\_catalog},
+\texttt{get\_products}). The local model used them during development, but
+on a laptop CPU every extra step added tens of seconds. So in all the runs in
+this report, the agent used one step: the prompt already has the candidates,
+and the model must answer with \texttt{recommend}.
 
-\textbf{Model.} The Hugging Face free account had no inference credits. We
-therefore first ran Qwen3-4B-Instruct~\cite{qwen3} locally with Ollama: the
-choices were relevant, but each took 20--60\,s on a laptop CPU. On Azure,
-v2 uses \texttt{openai/gpt-oss-20b}~\cite{gptoss} on Groq's free
-plan~\cite{groq} in single-step mode (the model calls \texttt{recommend}
-directly, with low reasoning effort). A local check of five cases gave 5/5
-model decisions with a p95 of 924\,ms. The provider is configuration only:
-a base URL, a model name and a key held as a Container Apps secret, never in
-the repository.
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  head/.style={draw,rounded corners=2pt,align=center,minimum height=7mm,text width=13mm,inner sep=2pt},
+  msg/.style={-{Latex[length=1.5mm]}},
+  ret/.style={-{Latex[length=1.5mm]},dashed},
+  lbl/.style={above,fill=white,inner sep=1pt}]
+\node[head] (fe) at (0,0) {frontend};
+\node[head] (v2) at (2,0) {v2 agent};
+\node[head] (cat) at (4,0) {product\\catalog};
+\node[head] (llm) at (6,0) {model\\(Groq)};
+\node[head] (db) at (8,0) {Cosmos DB};
+\foreach \x in {0,2,4,6,8} \draw[gray] (\x,-0.4) -- (\x,-5.2);
+\draw[msg] (0,-0.9) -- node[lbl]{1. request} (2,-0.9);
+\draw[msg] (2,-1.4) -- node[lbl]{2. get products} (4,-1.4);
+\draw[ret] (4,-1.85) -- node[lbl]{products} (2,-1.85);
+\draw[msg] (2,-2.4) -- node[lbl]{3. prompt: items + 12 candidates} (6,-2.4);
+\draw[ret] (6,-2.9) -- node[lbl]{4. \texttt{recommend}(products, reasons)} (2,-2.9);
+\node[draw,fill=white,anchor=west,align=left,inner sep=2pt] at (2.1,-3.45)
+  {5. check: products exist, not in cart, at most \texttt{max\_results}};
+\draw[msg] (2,-4.1) -- node[lbl]{6. save record (in the background)} (8,-4.1);
+\draw[ret] (2,-4.65) -- node[lbl]{7. products + reasons} (0,-4.65);
+\node[draw,dashed,align=left,text width=9.1cm,inner sep=3pt,anchor=north west] at (-0.75,-5.35)
+  {If the model fails, is too slow or gives no usable products, v2 returns random
+   products instead (outcome \texttt{fallback}). If the same request came in the last
+   10 minutes, v2 reuses that decision and makes no model call (outcome \texttt{cached}).};
+\end{tikzpicture}}
+\caption{How v2 answers one request.}
+\label{fig:sequence}
+\end{figure}
 
-\textbf{Recommendation API version 2.}\label{sec:api} After our D3 progress
-demo, the lecturer asked us to design the interface ourselves rather than reuse
-Google's unchanged. Version 2 adds two things to the Protocol Buffers
-contract:
+Then the agent checks the answer. It removes product IDs that do not exist,
+that are repeated or that are already in the cart, and it cuts the list to
+the number asked for. If too few products are left, it adds random ones. If
+the model fails, takes too long or gives no usable answer, v2 returns random
+products, like v1. So the shop always gets a valid answer. The only time v2
+returns an error is when the catalog service cannot be reached (gRPC
+\texttt{UNAVAILABLE}, the same as v1), and v2 records that error too. We
+wrote 33 unit tests that use a fake model and a fake catalog, and the image
+build runs them. A smoke test checks the running shop and the API
+(\texttt{max\_results} and a reason for each product) with either version.
+
+\textbf{Model.} Our Hugging Face free account had no credits for running
+models. So we first ran Qwen3-4B-Instruct~\cite{qwen3} on a laptop with
+Ollama. Its choices were good, but each one took 20--60\,s on the laptop's
+CPU. On Azure, v2 uses \texttt{openai/gpt-oss-20b}~\cite{gptoss} on Groq's
+free plan~\cite{groq}, with one step and low reasoning effort. In a local
+test of five requests, the model made all five decisions, with a p95 of
+924\,ms. The model is set by configuration only: a base URL, a model name and
+an API key. The key is stored as a Container Apps secret, never in the
+repository.
+
+\textbf{Recommendation API version 2.} After our D3 progress demo, the
+lecturer asked us to design the API ourselves instead of only using Google's.
+Our version 2 adds two things to the Protocol Buffers definition:
 
 \begin{lstlisting}
 message ListRecommendationsRequest {
@@ -303,99 +343,99 @@ message Recommendation { string product_id = 1;
                          string reason = 2; }  // NEW
 \end{lstlisting}
 
-The caller states how many recommendations it can show. The frontend used
-to discard the fifth; it now asks for four. Each product carries a reason,
-so the shopper sees why it is suggested. The change only adds fields. No
-field is renamed, renumbered or removed, so Protobuf's rules for unknown and
-default fields~\cite{protobuf} keep every client--server combination
-working (Table~\ref{tab:compat}). \emph{Both} implementations
-use version~2: v1 gives a rule-based reason (``From our kitchen
-collection''), v2 the model's own. The project description asks the agent
-to keep the replaced component's interface unchanged; we therefore changed
-the API once, before the canary, for both versions together. During the
-canary v1 and v2 expose the same contract, so a client still cannot tell
-which version served a request. We built v1 from Google's
-source with this change, and the frontend from source to show the reasons.
-Each service's stubs were generated with the tool version that matches its
-Protobuf runtime.
+The caller now says how many products it wants. Before, the service always
+returned five and the frontend threw away the fifth. Now the frontend asks
+for four. Each product also comes with a reason, which the shop shows under
+the product. We only added fields. We did not rename, renumber or remove any,
+so old and new clients and servers still work together~\cite{protobuf}
+(Table~\ref{tab:compat}). Both v1 and v2 implement version 2. v1 gives a
+simple reason based on the product's category (for example ``From our
+kitchen collection''), and v2 gives the model's reason. The project
+description says the agent must keep the API of the service it replaces. So
+we changed the API once, before the canary, for both versions together.
+During the canary both versions have the same API, so a client still cannot
+tell which one answered. We rebuilt v1 and the frontend from Google's source
+code with this change.
 
 \begin{table}[t]
-\caption{Compatibility of the API versions}
+\caption{Old and new API versions working together}
 \label{tab:compat}
 \centering\small
 \begin{tabularx}{\columnwidth}{@{}llY@{}}
 \toprule
 Client & Server & Result \\
 \midrule
-v1 (Google) & v2 (ours) & \texttt{max\_results}${}=0$, so the default of 5 applies; client reads \texttt{product\_ids} \\
-v2 (ours) & v1 (Google) & 5 IDs, no reasons; frontend keeps 4, shows no reason line \\
-v2 & v2 & 4 products, each with a reason \\
-v1 & v1 & unchanged \\
+old (Google) & new (ours) & \texttt{max\_results} is 0, so the server returns the default 5; the client reads \texttt{product\_ids} \\
+new (ours) & old (Google) & 5 products, no reasons; the frontend keeps 4 and shows no reason \\
+new & new & 4 products, each with a reason \\
+old & old & no change \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Infrastructure and CI/CD (extra feature).} Bicep templates define
-Log Analytics (capped at 0.15\,GB/day), the Container Apps environment, the
-ten apps and Cosmos DB. A budget with alerts at 50/80/100\% was created
-before the first deployment. Resources are tagged with \texttt{project},
-\texttt{component} and \texttt{version}. Tags apply to a whole app, not to a
-revision, so v1's and v2's compute is split by each revision's Azure Monitor
-usage instead (Section~\ref{sec:cost}). A GitHub Actions workflow builds
-the four images we change (v1, v2, catalog, frontend) and pushes them to
-GitHub Container Registry with commit, branch and \texttt{latest} tags.
-\texttt{cloud.sh} stops and starts the whole shop between demos.
-\texttt{canary.sh} deploys revisions and drives the canary.
+\textbf{Extra feature: Docker and CI/CD.} Bicep templates create Log
+Analytics (limited to 0.15\,GB per day), the Container Apps environment, the
+ten apps and Cosmos DB. We created a budget with alerts at 50, 80 and 100\%
+before the first deployment. All resources have the tags \texttt{project},
+\texttt{component} and \texttt{version}. A tag applies to a whole app, not to
+one revision, so we split the compute cost of v1 and v2 using each revision's
+own usage in Azure Monitor (Section~\ref{sec:cost}). A GitHub Actions
+workflow builds the four images we changed (v1, v2, catalog and frontend) and
+pushes them to GitHub Container Registry. The script \texttt{cloud.sh}
+starts and stops the whole shop, and \texttt{canary.sh} deploys new revisions
+and runs the canary.
 
-\textbf{Security and cost guardrails.} The repository holds no
-credentials. The model key and the Cosmos DB key are Container Apps secrets,
-set by the deployment script from a git-ignored local file or a hidden
-prompt. Every script pins the Azure for Students subscription before it
-acts, and refuses to deploy before the budget exists. Internal services have
-no public endpoint. The Cosmos DB account is created only if the
-subscription's free tier is still unused, so the scripts never create a
-billed account by accident.
+\textbf{Security and cost safety.} The repository has no keys or passwords.
+The model key and the Cosmos DB key are Container Apps secrets. The deploy
+script reads them from a local file that git ignores, or asks for them
+without showing them on screen. Every script first switches to the Azure for
+Students subscription, and the deploy script stops if the budget does not
+exist yet. Only the frontend is public. The deploy script creates Cosmos DB
+only if the subscription's free tier is not already used, so it never
+creates a paid database by mistake.
 
 \subsection{Migration Method and Comparison}
 
-\textbf{Criteria.} Before the first canary we fixed the criteria in
-Table~\ref{tab:criteria}~\cite{sre-canary}. At each step v2 is judged under
-the load generator's traffic~\cite{locust}. Availability comes from the
-Azure Monitor \texttt{Requests} metric per revision (HTTP 5xx) and from v2's
-records of failed requests, because a non-OK gRPC status reaches the
-platform as HTTP 200. Latency, correctness
-and tokens come from v2's decision records. A response is \emph{correct}
-when the model made the choice (\texttt{agent} or \texttt{cached}, not a
-fallback), every ID exists, there are no duplicates or owned products, the
-count is within \texttt{max\_results}, and every product has a reason.
-Container Apps reports response time per app, not per revision, so the
-latency threshold judges v2 on its own. To compare with v1 under the same
-load, each step also records the p95 of whole shop pages from the load
-generator. v1 needs only one catalog call and no model call.
+\textbf{Criteria.} Before the first canary run, we set the criteria in
+Table~\ref{tab:criteria}~\cite{sre-canary}. At each step, v2 is checked while
+the load generator~\cite{locust} sends traffic. Availability uses two
+sources: the Azure Monitor \texttt{Requests} metric for each revision (HTTP
+5xx), and v2's own records of failed requests. We need the second source
+because a failed gRPC call still reaches Azure as HTTP 200. Latency,
+correctness and tokens come from v2's records. An answer is \emph{correct}
+when the model made the choice (outcome \texttt{agent} or \texttt{cached},
+not \texttt{fallback}), every product exists, no product is repeated or
+already in the cart, there are no more products than \texttt{max\_results},
+and every product has a reason. Container Apps reports response time for the
+whole app, not for each revision, so the latency limit checks v2 alone. To
+compare with v1 under the same load, each step also records the p95 of whole
+shop pages from the load generator. v1 makes one call to the catalog and no
+model call.
 
 \begin{table}[t]
-\caption{Canary criteria (fixed in advance)}
+\caption{Canary criteria (set before the first run)}
 \label{tab:criteria}
 \centering\footnotesize
-\begin{tabularx}{\columnwidth}{@{}lYlL{0.15\columnwidth}@{}}
+\begin{tabularx}{\columnwidth}{@{}lYL{0.17\columnwidth}L{0.15\columnwidth}@{}}
 \toprule
-Metric & Measured as & v2 threshold & Action if violated \\
+Metric & How it is measured & Limit for v2 & Action if broken \\
 \midrule
-Availability & 5xx, timeouts and gRPC errors / requests, per revision & $\le$1\%, $\le$v1+1 pt & roll back to v1 \\
-Latency & p95 of v2 \texttt{latencyMs} over the step & $\le$2000\,ms & roll back to v1 \\
-Correctness & share of v2 responses passing all rules & $\ge$95\% & roll back to v1 \\
+Availability & failed requests (5xx, timeouts, gRPC errors) / all requests, per revision & $\le$1\% and $\le$ v1 + 1 point & roll back to v1 \\
+Latency & p95 of v2's \texttt{latencyMs} during the step & $\le$2000\,ms & roll back to v1 \\
+Correctness & share of v2 answers that pass all the checks & $\ge$95\% & roll back to v1 \\
 Cost & tokens per model call; Azure spend & $\le$1500; $<$\$8 & roll back to v1, stop the canary \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Procedure.} \texttt{canary.sh run} sets the v2 share to 10, 25, 50
-and 100\%. At each step it applies five minutes of load (two simulated
-shoppers, sized for Groq's free limits of 8000 tokens per minute and 1000
-requests per day). It then waits three minutes, because Azure Monitor
-time-stamps requests 1--2 minutes late, and runs the checker. If every
-criterion passes, the canary moves to the next step. If any fails, it sends
-all traffic back to v1 (Fig.~\ref{fig:canary}).
+\textbf{Canary steps.} \texttt{canary.sh run} sets v2's share of the traffic
+to 10, 25, 50 and then 100\% (Fig.~\ref{fig:canary}). At each step it runs
+the load generator for five minutes with two simulated shoppers. We kept the
+load this small because Groq's free plan allows 8000 tokens per minute and
+1000 requests per day. Azure Monitor records requests 1--2 minutes late, so
+the script then waits three minutes before it runs the checker. If all
+criteria pass, it moves to the next step. If any criterion fails, it sends
+all traffic back to v1.
 
 \begin{figure}[t]
 \centering
@@ -420,12 +460,12 @@ all traffic back to v1 (Fig.~\ref{fig:canary}).
 \draw[arr] (last) -- node[above]{yes} (pro);
 \draw[arr] (last.west) -- ++(-0.6,0) |- node[pos=0.25,left]{no, next $p$} (set.west);
 \end{tikzpicture}
-\caption{The canary run (\texttt{canary.sh run}).}
+\caption{One canary run (\texttt{canary.sh run}).}
 \label{fig:canary}
 \end{figure}
 
 \begin{table}[t]
-\caption{Canary run 1: promotion of v2}
+\caption{Canary run 1 (Nov.\ 16): promotion of v2}
 \label{tab:promotion}
 \centering\small
 \begin{tabular}{@{}rrrrrr@{}}
@@ -440,54 +480,66 @@ v2 share & Req.\ v1/v2 & Errors & p95 & Correct & Tokens \\
 \end{tabular}
 \end{table}
 
-\textbf{Promotion.} Table~\ref{tab:promotion} shows the full run of
-Nov.\ 16, made before the API change. v2 met every criterion at every step
-and was promoted. Only 45 of 212 v2 requests
-needed a model call; the rest reused a cached decision, because the load
-generator visits only nine products. After the API change, a two-minute step
-at 50\% again passed every criterion (p95 658\,ms, 100\% correct including
-the reason rule, 864 tokens per model call). After the code review, the
-redeployed v2 passed a two-minute step at 50\% once more: 19 v2 requests,
-0\% errors, p95 524\,ms, 100\% correct and 838 tokens per model call.
-These two later checks were single steps, not a repeat of the full run.
+\textbf{Promotion.} Table~\ref{tab:promotion} shows the full run on Nov.\ 16,
+before the API change. v2 passed every criterion at every step and was
+promoted to 100\%. Only 45 of the 212 v2 requests needed a model call. The
+others reused a saved decision, because the load generator visits only nine
+products. After the API change, we ran one two-minute step at 50\%. It passed
+every criterion (p95 658\,ms, 100\% correct including the reason check, 864
+tokens per model call). After the code review, we deployed v2 again and ran
+one more two-minute step at 50\%: 19 v2 requests, 0\% errors, p95 524\,ms,
+100\% correct and 838 tokens per model call. These two later checks were
+single steps, not full runs.
 
-\textbf{Rollback.} We deployed a v2 with an invalid model key and ran the
-canary again. At 10\%, all 11 v2 responses were fallbacks: correctness 0\%,
-so the canary rolled back to v1 automatically. Availability \emph{passed}
-(0\% errors), and latency was the lowest observed (p95 249\,ms), because a
-fallback answers immediately. Error rate alone would have promoted this
-faulty agent. Only the correctness criterion caught it, as the project
-description warns. On Nov.\ 28 we repeated this on the final code with
-two-minute steps: at 10\%, all 3 v2 responses were fallbacks, correctness was
-0\% while the other three criteria passed, and the canary rolled back.
+\textbf{Rollback.} Next we deployed a v2 with an invalid model key and ran
+the canary again. At 10\%, all 11 v2 answers were fallbacks, so correctness
+was 0\% and the canary rolled back to v1 automatically. Availability
+\emph{passed} (0\% errors), and latency was the lowest we saw (p95 249\,ms),
+because a fallback answers right away. If we had looked only at the error
+rate, we would have promoted this broken agent. Only the correctness check
+caught it, as the project description warns. On Nov.\ 28 we repeated this
+test on the final code with two-minute steps. At 10\%, all 3 v2 answers were
+fallbacks. Correctness was 0\% while the other three criteria passed, and the
+canary rolled back.
 
-\textbf{Comparison.} v1 answers without a model call, while v2 waits for
-one: v2's p95 was 645--1362\,ms per step, within the 2\,s threshold, and the
-shop's page p95 was 0.9--1.3\,s at every step. We did not measure v1's
-latency per revision (see the criteria above). In quality, v1's
-recommendations are random (for a mug: a canvas tote bag, pasta bowls, a
-cashmere scarf), while v2's are complementary (for a mug: a travel coffee
-mug, whole bean coffee, a pour-over dripper, a burr grinder), with a reason
-for each. We judged quality by inspecting pages; we did not measure it with
-users or a relevance metric.
+\textbf{Comparison of v1 and v2.} \emph{Performance:} v1 answers without a
+model call, while v2 waits for the model. v2's p95 was 645--1362\,ms per
+step, under the 2\,s limit, and the p95 of whole shop pages stayed between
+0.9 and 1.3\,s at every step. We did not measure v1's latency per revision,
+for the reason given above. \emph{Quality:} v1's picks are random (for a mug:
+a canvas tote bag, pasta bowls and a cashmere scarf). v2's picks go with the
+product (for a mug: a travel coffee mug, whole bean coffee, a pour-over
+dripper and a burr grinder), with a reason for each one. We judged quality by
+looking at the pages; we did not test it with users or a score.
+\emph{Cost:} see Section~\ref{sec:cost}.
 
-\textbf{Monitoring.} An Azure Monitor workbook, deployed from Bicep, shows
-requests per revision (the traffic split over time), status codes, v2's
-p95, outcomes (agent, cached, fallback or error) and tokens per model call.
+\textbf{Monitoring dashboard.} We built an Azure Monitor workbook from Bicep.
+It has one chart for each criterion: requests per revision (the traffic split
+over time), requests by status code, v2's p95 latency, v2's answers by
+outcome (\texttt{agent}, \texttt{cached}, \texttt{fallback} or
+\texttt{error}), and tokens per model call. A table at the top shows the
+canary's numbers for the selected time.
 
 \subsection{Cost Report}\label{sec:cost}
-The actual bill was \textbf{\$0.00}. Cost Management showed no charge for
-the month, because every service stayed within a free allowance: Container
-Apps' monthly grant~\cite{aca-billing}, Cosmos DB's free tier~\cite{cosmos-free},
-capped Log Analytics, and Groq's free plan. To compare the two versions, we
-priced the canary day's measured usage at list prices: Canada Central
-\$0.000034 per vCPU-second, \$0.000004 per GiB-second, and \$0.40 per
-million requests; Groq \$0.075/\$0.30 per million input/output tokens.
-Each revision runs one 0.25\,vCPU / 0.5\,GiB replica, which costs
-\$0.00063 per minute.
+Our real bill was \textbf{\$0.00}. Azure Cost Management showed no charges,
+because every service stayed inside a free allowance: the monthly free grant
+of Container Apps~\cite{aca-billing}, the Cosmos DB free
+tier~\cite{cosmos-free}, the free 5\,GB per month of Log Analytics (we
+limited it to 0.15\,GB per day), and Groq's free plan. GitHub Actions and the
+container registry are free for a public repository. We also kept the shop
+stopped between demos. The budget was \$10 per month, so we used none of it.
+
+Because the bill was \$0, we used list prices to compare v1 and v2. We took
+the usage we measured on the canary day and multiplied it by these prices:
+in Canada Central, \$0.000034 per vCPU-second, \$0.000004 per GiB-second and
+\$0.40 per million requests; on Groq, \$0.075 per million input tokens and
+\$0.30 per million output tokens. Each revision runs one replica with
+0.25\,vCPU and 0.5\,GiB, which costs \$0.00063 per minute. The
+replica-minutes and request counts of each revision come from Azure Monitor,
+and the tokens come from v2's records.
 
 \begin{table}[t]
-\caption{Cost of v1 and v2 on the canary day at list prices}
+\caption{Cost of v1 and v2 on the canary day, at list prices}
 \label{tab:cost}
 \centering\small
 \begin{tabular}{@{}lrr@{}}
@@ -499,98 +551,92 @@ Replica-minutes & 60 & 50 \\
 Model calls / tokens (in+out) & -- & 59 / 48{,}241 \\
 Compute + requests & \$0.0380 & \$0.0316 \\
 Model & -- & \$0.0060 \\
+Total & \$0.0380 & \$0.0376 \\
 \textbf{Cost per request} & \textbf{\$0.000097} & \textbf{\$0.000140} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:cost} gives the result: v2 costs about 1.45 times v1 per
-request. At this light load, idle compute dominates both versions. The model
-adds \$0.0000224 per request on average (\$0.0001 per call), because the
-cache answered 210 of 269 requests. Without the cache, model cost per
-request would be about 4.5 times higher. At one million requests a month
-the model would cost about \$22 with the cache, or \$102 without it.
+Table~\ref{tab:cost} shows the result. In total, v1 cost \$0.0380 and v2
+cost \$0.0376 on that day. Per request, v2 costs about 1.45 times as much as
+v1. At this low load, most of the cost for both versions is a replica waiting
+for requests. The model added \$0.0000224 per request on average (\$0.0001
+per model call). This is low because saved decisions answered 210 of the 269
+requests.
 
 \subsection{Source Code and Service}
 \noindent Source code:\\
 \url{https://github.com/POC-Group-D/POC-Term-Project}\\[2pt]
-Service (kept stopped between demos to save credit; started on request):\\
+Service (stopped between demos to save credit; we start it on request):\\
 \url{https://frontend.blueflower-54b52d82.canadacentral.azurecontainerapps.io}
 
 \section{Discussion}
 
-\textbf{Correctness is the criterion that matters for agents.} The faulty
-agent was fast and error-free, yet useless. A canary that judges an agent
-only on errors and latency can promote a broken agent. Checking each
-response against explicit rules, and counting fallbacks as failures, turned
-a silent fault into an automatic rollback.
+\textbf{Correctness is the most important check for an agent.} The broken
+agent was fast and had no errors, but it did not do its job. If the canary
+had checked only errors and latency, it would have promoted it. Checking
+every answer against clear rules, and counting fallbacks as failures, turned
+a hidden problem into an automatic rollback.
 
-\textbf{Fallbacks protect users but hide problems.} The fallback kept the
-shop working when the model failed, but from the outside the failure was
-invisible. It must be measured separately; we record an \texttt{outcome}
-field for every decision.
+\textbf{Fallbacks protect shoppers but hide problems.} The fallback kept the
+shop working when the model failed, but from the outside nobody could see
+the failure. That is why v2 records an \texttt{outcome} for every answer.
 
-\textbf{Model hosting is the main constraint.} Hugging Face's free account
-had no inference credits, and CPU inference was too slow to serve shoppers.
-A hosted open-weight model on a free plan made v2 practical, but its
-rate limits set the size of the canary load. The decision cache made that
-load fit: it cut model calls by about 78\%, along with latency and cost.
+\textbf{Model hosting was our biggest constraint.} Hugging Face's free account
+had no credits for running models, and a laptop CPU was too slow for
+shoppers. A hosted model on a free plan made v2 practical, but its rate limits
+decided how much load we could use in the canary. Saved decisions made the
+load fit: they cut the number of model calls by about 78\%.
 
-\textbf{Cloud measurement has delays and gaps.} Azure Monitor time-stamps
-requests 1--2 minutes late. Our first check undercounted v2 until we compared
-it minute by minute with the Cosmos DB records. Container Apps reports
-response time only per app, not per revision, so v2's latency comes from its
-own records. The request metric also classifies responses by HTTP status,
-and a gRPC error travels as HTTP 200, so our review found that a failed v2
-request was invisible to the availability check. v2 now records its failed
-requests, and the checker counts them. Copying a revision also inherited
-settings from the newest revision, so our scripts set every value
-explicitly.
+\textbf{Cloud monitoring has delays and gaps.} Azure Monitor records requests
+1--2 minutes late. Our first checker counted too few v2 requests, until we
+compared it minute by minute with the Cosmos DB records. Container Apps
+reports response time only per app, not per revision, so v2's latency comes
+from its own records. Azure also counts requests by HTTP status, and a failed
+gRPC call arrives as HTTP 200. Our code review found that the availability
+check could not see a failed v2 request. Now v2 records its failed requests,
+and the checker counts them. We also found that when Azure copies a revision,
+it takes settings from the newest revision, so our scripts now set every
+value.
 
-\textbf{API evolution in a migration.} Changing the API while two
-implementations run side by side is only safe when the change is additive.
-Then the old and new client and server can be mixed during a rollout. Making
-v1 implement the new version kept the canary a like-for-like comparison.
+\textbf{Changing an API during a migration.} Changing the API while two
+versions run side by side is only safe if you only add fields. Then old and
+new clients and servers can work together. Because v1 also implements the new
+API, the canary compared the two versions fairly.
 
-\textbf{What works and what does not.} Everything the project requires
-works end to end on Azure: both versions behind one facade, the agent with
-its fallback, the redesigned API, the automatic canary (a full promotion run,
-and rollbacks before and after the API change), the dashboard and the cost
-figures. Three things work less
-well. The local CPU model is too slow for real shoppers (20--60\,s), so it
-is useful only for development. Groq's free plan allows about ten fresh
-model decisions per minute, which limits how much load a canary step can
-apply, and it occasionally rejects an answer in which the model did not
-call the required tool; the agent then falls back. And the reasons
-given with random picks (v1's, and v2's fallbacks) are generic, so a
-shopper can tell a random pick from an AI pick by its wording, even though
-the API cannot.
+\textbf{What works and what does not.} Everything the project requires works
+on Azure: both versions behind one facade, the agent with its fallback, the
+new API, the automatic canary (one full promotion run, and rollbacks before
+and after the API change), the dashboard and the cost numbers. Three things
+do not work as well. First, the local CPU model is too slow for shoppers
+(20--60\,s), so we used it only for development. Second, Groq's free plan
+allows only about ten new model decisions per minute, which limits the canary
+load. Groq also sometimes rejects an answer where the model did not call the
+required tool, and then v2 falls back. Third, the reasons on random picks
+(v1's picks and v2's fallbacks) are simple, so a shopper can tell a random
+pick from an AI pick by its reason, even though the API looks the same.
 
-\textbf{Limits of the evaluation.} Each canary step ran for five minutes
-with two simulated shoppers, so the 10\% step judged v2 on only 11
-requests. A larger sample would give more confidence at the first step. The
-load generator browses only nine products, which raises the cache hit rate
-above what real traffic would see; our cost model shows how the model's
-share of the cost grows without the cache. Finally, each version runs a
-single replica, so we did not test how v2 scales. The full four-step
-promotion was run once, before the API change; the final code was
-re-checked with single steps.
+\textbf{Limits of our tests.} Each canary step ran for five minutes with two
+simulated shoppers, so the 10\% step checked v2 on only 11 requests. The load
+generator visits only nine products, so more requests reused saved decisions
+than real traffic would. Each version ran one replica, so we did not test how
+v2 scales. We ran the full four-step promotion once, before the API change;
+we checked the final code with single steps.
 
-\textbf{Strengths and limitations.} Container Apps gave us revisions,
-weighted traffic, secrets and scale-to-zero without managing a cluster, and
-stopping the apps between demos kept the cost at \$0. The limitations were
-the per-app rather than per-revision latency metric, regional capacity
-(Cosmos DB had to move to West US 2), and a load far below production
-traffic.
+\textbf{Strengths and limits of the cloud.} Container Apps gave us revisions,
+traffic splitting, secrets and scale to zero without managing a cluster.
+Stopping the apps between demos kept the cost at \$0. The limits were:
+response time only per app and not per revision, regional capacity (we had to
+put Cosmos DB in West US 2), and a test load much smaller than real traffic.
 
 \section{Contribution of Each Member}
 \begin{itemize}
-\item \textbf{Mustafa Ghouri:} proposed Online Boutique (Option B) as the
+\item \textbf{Mustafa Ghouri:} proposed Online Boutique (Option B) as our
 service; set up the GitHub organization and repository, and imported the
-Online Boutique source (release v0.10.7); ran the canary on Azure.
+Online Boutique source code (release v0.10.7); ran the canary on Azure.
 \item \textbf{Nofil Siddiqui:} Azure deployment and CI/CD; the v2 AI agent
-and recommendation API version 2; the canary tooling, criteria, dashboard
-and cost report.
+and recommendation API version 2; the canary scripts, criteria, dashboard and
+cost report.
 \item \textbf{Rahil Shah:} built the presentation slides, including the
 proposal presentation; contributed to the final report and the project
 documentation; reviewed the code and tested it by running the whole project
